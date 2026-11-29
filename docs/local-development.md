@@ -38,6 +38,31 @@ go tool air
 
 Air is pinned in `go.mod`, so there's nothing to install. Without live reload: `go run ./cmd/server`.
 
+### Dictionary data
+
+The local database starts with an empty dictionary. To browse real data, load the v1 export,
+`migration_data/dictionary_entries.csv` (gitignored, so it's only on machines that have it). Its
+columns match the `dictionary_entries` table, so Postgres loads it as is.
+
+First time only, with the database running and after the backend has started once (that creates
+the table). From `backend/`:
+
+```bash
+docker compose cp ../migration_data/dictionary_entries.csv postgres:/tmp/dictionary_entries.csv
+docker compose exec postgres psql -U lyricfy -d lyricfy -c "\copy dictionary_entries FROM '/tmp/dictionary_entries.csv' WITH (FORMAT csv, HEADER true)"
+```
+
+It prints `COPY <rows>`. The file is copied into the container first because piping it in from
+Windows PowerShell 5.1 can garble the Japanese text.
+
+The data lives in the `postgres-data` volume, so it survives restarts and `docker compose down`;
+only `docker compose down -v` deletes it. Running the import twice fails on duplicate IDs and
+loads nothing. To start over from the CSV, empty the table and import again:
+
+```bash
+docker compose exec postgres psql -U lyricfy -d lyricfy -c "TRUNCATE dictionary_entries"
+```
+
 ### Tests
 
 The database tests need the Docker database and `TEST_DATABASE_URL`; without it they're
