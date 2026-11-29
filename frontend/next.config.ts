@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
 	output: "standalone", //  traces which files the app actually uses at runtime and copies only those into .next/standalone/
 	cacheComponents: true,
 	partialPrefetching: true,
+	experimental: {
+		agentUpgrade: "security",
+	},
 	turbopack: {
 		rules: {
 			"*.css": {
