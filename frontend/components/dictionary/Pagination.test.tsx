@@ -60,4 +60,19 @@ describe("pageHref", () => {
 		expect(pageHref(1)).toBe("/dictionary");
 		expect(pageHref(4)).toBe("/dictionary?page=4");
 	});
+
+	it("keeps the search in the URL", () => {
+		expect(pageHref(1, "neko")).toBe("/dictionary?q=neko");
+		expect(pageHref(2, "neko")).toBe("/dictionary?q=neko&page=2");
+		expect(pageHref(1, "a&b")).toBe("/dictionary?q=a%26b");
+	});
+});
+
+describe("Pagination, searching", () => {
+	it("keeps the search in the page links", () => {
+		render(<Pagination page={2} totalPages={3} search="rain" />);
+
+		expect(screen.getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/dictionary?q=rain");
+		expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", "/dictionary?q=rain&page=3");
+	});
 });
