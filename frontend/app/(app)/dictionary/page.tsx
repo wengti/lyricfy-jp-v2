@@ -2,43 +2,39 @@ import { redirect } from "next/navigation";
 import { BookOpen } from "lucide-react";
 import { DictionaryEntryCard, DictionaryEntryRow } from "@/components/dictionary/DictionaryEntry";
 import Pagination, { pageHref } from "@/components/dictionary/Pagination";
-import { getDictionaryPage, parsePageParam } from "@/lib/dictionary/api";
+import { getDictionaryPage, parsePageParam, parseSearchParam } from "@/lib/dictionary/api";
 
-// Browse the dictionary a page at a time, newest first. The page number lives in the URL
-// (?page=N) so pages can be linked to and the back button works.
+// Browse the dictionary a page at a time, newest first, optionally narrowed by a search. The page
+// number and search live in the URL (?page=N&q=...) so they can be linked to and the back button
+// works. The title and search bar are in the layout.
 export default async function DictionaryPage({
 	searchParams,
 }: {
 	searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-	const requested = parsePageParam((await searchParams).page);
-	const { entries, page, total, totalPages } = await getDictionaryPage(requested);
+	const params = await searchParams;
+	const requested = parsePageParam(params.page);
+	const search = parseSearchParam(params.q);
+	const { entries, page, total, totalPages } = await getDictionaryPage(requested, search);
 
 	// Past the last page (e.g. a stale link after entries were deleted): show the last page instead
 	if (entries.length === 0 && totalPages > 0) {
-		redirect(pageHref(totalPages));
+		redirect(pageHref(totalPages, search));
 	}
 
 	return (
-		<div className="mx-auto max-w-5xl px-4 py-8">
-			<div className="mb-6 flex items-center justify-between gap-4">
-				<div className="flex items-center gap-2">
-					<BookOpen size={22} className="text-indigo-600 dark:text-indigo-400" />
-					<h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">Dictionary</h1>
-					<span
-						className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-						aria-label={`${total} ${total === 1 ? "entry" : "entries"}`}
-					>
-						{total}
-					</span>
-				</div>
-				<Pagination page={page} totalPages={totalPages} compact />
+		<>
+			<div className="mb-4 flex min-h-7 items-center justify-between gap-4">
+				<p className="text-sm text-gray-500 dark:text-gray-400">{countLabel(total, search)}</p>
+				<Pagination page={page} totalPages={totalPages} search={search} compact />
 			</div>
 
 			{total === 0 ? (
 				<div className="rounded-2xl border border-dashed border-gray-200 py-16 text-center dark:border-gray-700">
 					<BookOpen size={32} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-					<p className="text-sm text-gray-500 dark:text-gray-400">Your dictionary is empty.</p>
+					<p className="text-sm text-gray-500 dark:text-gray-400">
+						{search ? `No entries match “${search}”.` : "Your dictionary is empty."}
+					</p>
 				</div>
 			) : (
 				<>
@@ -69,9 +65,15 @@ export default async function DictionaryPage({
 						</table>
 					</div>
 
-					<Pagination page={page} totalPages={totalPages} />
+					<Pagination page={page} totalPages={totalPages} search={search} />
 				</>
 			)}
-		</div>
+		</>
 	);
+}
+
+/** "53 entries" when browsing; "3 matches for “neko”" when searching. */
+function countLabel(total: number, search: string): string {
+	if (!search) return `${total} ${total === 1 ? "entry" : "entries"}`;
+	return `${total} ${total === 1 ? "match" : "matches"} for “${search}”`;
 }

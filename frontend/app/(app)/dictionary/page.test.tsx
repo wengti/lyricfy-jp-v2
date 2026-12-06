@@ -22,14 +22,14 @@ async function renderPage(searchParams: Record<string, string> = {}) {
 }
 
 describe("DictionaryPage", () => {
-	it("shows the total number of entries next to the title", async () => {
+	it("shows the total number of entries", async () => {
 		vi.mocked(getDictionaryPage).mockResolvedValue(
 			makePage({ entries: [makeEntry()], total: 53, totalPages: 3 }),
 		);
 		await renderPage();
 
-		const heading = screen.getByRole("heading", { name: "Dictionary" });
-		expect(within(heading.parentElement!).getByLabelText("53 entries")).toHaveTextContent("53");
+		expect(screen.getByText("53 entries")).toBeInTheDocument();
+		expect(getDictionaryPage).toHaveBeenCalledWith(1, "");
 	});
 
 	it("lists the entries on the page", async () => {
@@ -61,7 +61,7 @@ describe("DictionaryPage", () => {
 		);
 		await renderPage({ page: "2" });
 
-		expect(getDictionaryPage).toHaveBeenCalledWith(2);
+		expect(getDictionaryPage).toHaveBeenCalledWith(2, "");
 		expect(screen.getByRole("navigation", { name: "Pagination" })).toHaveTextContent("Page 2 of 3");
 		// Arrows in the header too, so you needn't scroll down to change page
 		const top = screen.getByRole("navigation", { name: "Pagination (top)" });
@@ -72,7 +72,7 @@ describe("DictionaryPage", () => {
 		vi.mocked(getDictionaryPage).mockResolvedValue(makePage());
 		await renderPage({ page: "abc" });
 
-		expect(getDictionaryPage).toHaveBeenCalledWith(1);
+		expect(getDictionaryPage).toHaveBeenCalledWith(1, "");
 	});
 
 	it("sends a page past the end to the last page", async () => {
@@ -85,8 +85,52 @@ describe("DictionaryPage", () => {
 		vi.mocked(getDictionaryPage).mockResolvedValue(makePage());
 		await renderPage();
 
-		expect(screen.getByLabelText("0 entries")).toHaveTextContent("0");
+		expect(screen.getByText("0 entries")).toBeInTheDocument();
 		expect(screen.getByText("Your dictionary is empty.")).toBeInTheDocument();
 		expect(screen.queryByRole("table")).toBeNull();
+	});
+
+	it("searches for the URL's q, trimmed, and says how many entries match", async () => {
+		vi.mocked(getDictionaryPage).mockResolvedValue(
+			makePage({ entries: [makeEntry({ englishTranslation: "cat" })], total: 1, totalPages: 1 }),
+		);
+		await renderPage({ q: "  neko " });
+
+		expect(getDictionaryPage).toHaveBeenCalledWith(1, "neko");
+		expect(screen.getByText("1 match for “neko”")).toBeInTheDocument();
+		expect(within(screen.getByRole("table")).getByText("cat")).toBeInTheDocument();
+	});
+
+	it("keeps the search in the pager links", async () => {
+		vi.mocked(getDictionaryPage).mockResolvedValue(
+			makePage({ entries: [makeEntry()], page: 2, total: 45, totalPages: 3 }),
+		);
+		await renderPage({ q: "猫", page: "2" });
+
+		expect(getDictionaryPage).toHaveBeenCalledWith(2, "猫");
+		const pager = screen.getByRole("navigation", { name: "Pagination" });
+		expect(within(pager).getByRole("link", { name: "Previous page" })).toHaveAttribute(
+			"href",
+			`/dictionary?q=${encodeURIComponent("猫")}`,
+		);
+		expect(within(pager).getByRole("link", { name: "Next page" })).toHaveAttribute(
+			"href",
+			`/dictionary?q=${encodeURIComponent("猫")}&page=3`,
+		);
+	});
+
+	it("sends a search page past the end to the last page of the results", async () => {
+		vi.mocked(getDictionaryPage).mockResolvedValue(makePage({ page: 5, total: 25, totalPages: 2 }));
+
+		await expect(renderPage({ q: "rain", page: "5" })).rejects.toThrow("NEXT_REDIRECT:/dictionary?q=rain&page=2");
+	});
+
+	it("says so when nothing matches the search", async () => {
+		vi.mocked(getDictionaryPage).mockResolvedValue(makePage());
+		await renderPage({ q: "zzz" });
+
+		expect(screen.getByText("0 matches for “zzz”")).toBeInTheDocument();
+		expect(screen.getByText("No entries match “zzz”.")).toBeInTheDocument();
+		expect(screen.queryByText("Your dictionary is empty.")).toBeNull();
 	});
 });

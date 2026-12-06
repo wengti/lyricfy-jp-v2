@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { cookies } from "next/headers";
-import { getDictionaryPage, parsePageParam } from "./api";
+import { getDictionaryPage, parsePageParam, parseSearchParam } from "./api";
 import { BackendUnavailableError } from "@/lib/api/client";
 import { SESSION_COOKIE, SESSION_EXPIRED_PATH } from "@/lib/session/cookie";
 import { jsonResponse, mockBackend, TEST_API_URL } from "@/lib/test-utils/backend";
@@ -35,6 +35,17 @@ describe("getDictionaryPage", () => {
 		const [url, init] = fetchMock.mock.calls[0];
 		expect(url).toBe(`${TEST_API_URL}/api/dictionary?page=3`);
 		expect(init?.headers).toMatchObject({ Authorization: "Bearer session-token" });
+	});
+
+	it("passes a search on to the backend", async () => {
+		const fetchMock = mockBackend();
+		fetchMock.mockResolvedValue(jsonResponse(200, { data: emptyPage }));
+		withCookies({ [SESSION_COOKIE]: "session-token" });
+
+		await getDictionaryPage(1, "猫 & dog");
+
+		const [url] = fetchMock.mock.calls[0];
+		expect(url).toBe(`${TEST_API_URL}/api/dictionary?page=1&search=%E7%8C%AB+%26+dog`);
 	});
 
 	it("sends visitors without a session cookie to the login page", async () => {
@@ -81,5 +92,18 @@ describe("parsePageParam", () => {
 		["99999999999999999999", 1],
 	])("reads %j as page %i", (value, want) => {
 		expect(parsePageParam(value)).toBe(want);
+	});
+});
+
+describe("parseSearchParam", () => {
+	it.each([
+		[undefined, ""],
+		["", ""],
+		["   ", ""],
+		[" neko ", "neko"],
+		["猫", "猫"],
+		[["rain", "snow"], "rain"],
+	])("reads %j as %j", (value, want) => {
+		expect(parseSearchParam(value)).toBe(want);
 	});
 });

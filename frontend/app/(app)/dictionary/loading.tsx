@@ -1,14 +1,11 @@
-// Skeleton shown while a dictionary page loads, shaped like the page (header, then the table
-// on desktop or the card list on mobile).
+// Skeleton shown while a dictionary page loads, shaped like the page (the count and pager, then
+// the table on desktop or the card list on mobile). The title and search bar above it are in the
+// layout and stay on screen.
 export default function Loading() {
 	return (
-		<div className="mx-auto max-w-5xl animate-pulse px-4 py-8" aria-busy="true" aria-label="Loading dictionary">
-			<div className="mb-6 flex items-center justify-between gap-4">
-				<div className="flex items-center gap-2">
-					<div className="h-6 w-6 rounded bg-gray-200 dark:bg-gray-800" />
-					<div className="h-7 w-28 rounded bg-gray-200 dark:bg-gray-800" />
-					<div className="h-5 w-8 rounded-full bg-gray-200 dark:bg-gray-800" />
-				</div>
+		<div className="animate-pulse" aria-busy="true" aria-label="Loading dictionary">
+			<div className="mb-4 flex min-h-7 items-center justify-between gap-4">
+				<div className="h-4 w-24 rounded bg-gray-200 dark:bg-gray-800" />
 				<div className="flex gap-1">
 					<div className="h-6 w-6 rounded-lg bg-gray-200 dark:bg-gray-800" />
 					<div className="h-6 w-6 rounded-lg bg-gray-200 dark:bg-gray-800" />
