@@ -120,6 +120,10 @@ func TestRoutes_AccessRules(t *testing.T) {
 		{"add entry with key and session", http.MethodPost, "/api/dictionary", requestOpts{body: validEntry, frontendKey: testFrontendKey, token: token}, http.StatusCreated},
 		{"add entry without session", http.MethodPost, "/api/dictionary", requestOpts{body: validEntry, frontendKey: testFrontendKey}, http.StatusUnauthorized},
 		{"add entry with session but no frontend key", http.MethodPost, "/api/dictionary", requestOpts{body: validEntry, token: token}, http.StatusUnauthorized},
+		// The test config has no AI key, so a request that's let through gets a 503
+		{"autofill with key and session", http.MethodPost, "/api/dictionary/autofill", requestOpts{body: validEntry, frontendKey: testFrontendKey, token: token}, http.StatusServiceUnavailable},
+		{"autofill without session", http.MethodPost, "/api/dictionary/autofill", requestOpts{body: validEntry, frontendKey: testFrontendKey}, http.StatusUnauthorized},
+		{"autofill with session but no frontend key", http.MethodPost, "/api/dictionary/autofill", requestOpts{body: validEntry, token: token}, http.StatusUnauthorized},
 
 		// Unknown API paths don't reveal whether they exist to logged-out callers
 		{"unknown path without session", http.MethodGet, "/api/nope", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},

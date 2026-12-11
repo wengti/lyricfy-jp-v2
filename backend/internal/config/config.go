@@ -18,15 +18,17 @@ const (
 	defaultPath       = "config.local.yml"
 	defaultPort       = "8080"
 	defaultSessionTTL = 30 * 24 * time.Hour
+	defaultModel      = "anthropic/claude-sonnet-5.5"
 	minSecretLength   = 32
 )
 
 type Config struct {
-	Server   ServerConfig   `yaml:"server"`
-	Frontend FrontendConfig `yaml:"frontend"`
-	Database DatabaseConfig `yaml:"database"`
-	Session  SessionConfig  `yaml:"session"`
-	User     UserConfig     `yaml:"user"`
+	Server     ServerConfig     `yaml:"server"`
+	Frontend   FrontendConfig   `yaml:"frontend"`
+	Database   DatabaseConfig   `yaml:"database"`
+	Session    SessionConfig    `yaml:"session"`
+	User       UserConfig       `yaml:"user"`
+	OpenRouter OpenRouterConfig `yaml:"openrouter"`
 }
 
 type ServerConfig struct {
@@ -54,6 +56,14 @@ type SessionConfig struct {
 type UserConfig struct {
 	Email        string `yaml:"email"`
 	PasswordHash string `yaml:"password_hash"`
+}
+
+// OpenRouterConfig is the account and model the AI features use.
+type OpenRouterConfig struct {
+	// APIKey is optional: without it the server still runs, with the AI features switched off
+	APIKey string `yaml:"api_key"`
+	// Model is an OpenRouter model ID. It must support structured outputs and reasoning.
+	Model string `yaml:"model"`
 }
 
 // Path returns the config file location: the CONFIG_PATH environment variable,
@@ -124,6 +134,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Session.TTL == 0 {
 		c.Session.TTL = defaultSessionTTL
+	}
+	if c.OpenRouter.Model == "" {
+		c.OpenRouter.Model = defaultModel
 	}
 }
 

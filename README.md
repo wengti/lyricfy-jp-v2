@@ -126,7 +126,7 @@ including new resources and the permissions to use them.
 
 **Backend config** lives in Parameter Manager as the `backend-config` parameter: the same YAML as
 `backend/config.local.yml`, edited in the console. Secret values (`frontend.api_key`,
-`user.password_hash`) aren't stored in it: it refers to Secret Manager secrets with
+`user.password_hash`, `openrouter.api_key`) aren't stored in it: it refers to Secret Manager secrets with
 `__REF__(...)`, and Parameter Manager fills them in when the backend loads the newest version at
 startup. Locally, the backend still reads `config.local.yml`.
 
@@ -178,20 +178,22 @@ brought back with `terraform import` before bootstrap can be changed again.
 
 #### 2. Add the secrets and the backend config
 
-The three secret values (`printf`, not `echo`: a trailing newline would become part of the value).
-The Neon key is typed at a hidden prompt, so it stays out of your shell history:
+The four secret values (`printf`, not `echo`: a trailing newline would become part of the value).
+The Neon and OpenRouter keys are typed at hidden prompts, so they stay out of your shell history:
 
 ```bash
 printf '%s' "$(openssl rand -base64 32)" | gcloud secrets versions add frontend-api-key --data-file=-
 cd backend && go run ./cmd/hashpassword | tr -d '\n' | gcloud secrets versions add user-password-hash --data-file=- && cd ..
 read -rsp "Neon API key: " key && printf '%s' "$key" | gcloud secrets versions add neon-api-key --data-file=-; unset key
+read -rsp "OpenRouter API key: " key && printf '%s' "$key" | gcloud secrets versions add openrouter-api-key --data-file=-; unset key
 ```
 
 Then the config: in the console, open Secret Manager → **Parameter Manager** → `backend-config` →
 **Versions** → **New version**, and paste
 [`backend/config.parameter.example.yml`](backend/config.parameter.example.yml) with `PROJECT_ID`
 and your email filled in. Its secret values are references (`__REF__(...)`) to the secrets above,
-filled in when the backend reads it.
+filled in when the backend reads it. Leave out the `openrouter` section until after the first
+deploy, then add it as in [Day to day](#day-to-day).
 
 #### 3. Connect GitHub
 
@@ -266,6 +268,14 @@ changed.
   free tier (6 versions); keep the previous one if you might roll back. To roll back, create a new
   version with the old content: don't disable the newest version, because the backend always
   loads the newest one and fails to start if it's disabled.
+- **Give the backend config a new secret** (such as `openrouter-api-key`), in this order, because
+  the running backend won't start with a config section it doesn't know or a secret it can't read:
+  1. Add the secret to `bootstrap/secrets.tf`, apply bootstrap locally, and add its value (as in
+     setup step 2).
+  2. Merge the code that reads it, with the secret added to `locals.secrets` in
+     `infrastructure/main.tf`, and approve. The setting must be optional, so this deploy starts
+     without it.
+  3. Add it to `backend-config` and redeploy, as above.
 - **Rotate a secret:** add a new version of it in Secret Manager (as in setup step 2), redeploy the
   backend as above (or, for `frontend-api-key`, the frontend too), then destroy the old version:
   `gcloud secrets versions destroy <n> --secret=<name>`. Old versions count toward the free tier.
@@ -294,7 +304,7 @@ Everything here fits in GCP's free tier for a single user:
 |---|---|
 | Cloud Run | Scales to zero, CPU billed only during requests (`cpu_idle`), at most 1 instance per service |
 | Artifact Registry | Cleanup policy keeps the 2 newest versions of each image (free tier: 0.5 GB) |
-| Secret Manager | 4 secrets, one version each (free tier: 6 active versions, 10,000 accesses a month). Terraform replaces `database-url`'s version when the connection string changes, deleting the old one |
+| Secret Manager | 5 secrets, one version each (free tier: 6 active versions, 10,000 accesses a month). Terraform replaces `database-url`'s version when the connection string changes, deleting the old one |
 | Neon | Free plan. The compute suspends after 5 minutes idle, so the first request after a quiet spell waits for it to wake. The restore window is 6 hours, the Free plan's maximum |
 | Parameter Manager | 1 parameter; delete old versions after edits (free tier: 6 versions, 10,000 reads a month). The backend reads it once per cold start |
 | Cloud Storage | Only Terraform state, in a free-tier region (us-central1/us-east1/us-west1) |

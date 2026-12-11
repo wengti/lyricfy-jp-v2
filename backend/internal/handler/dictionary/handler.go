@@ -16,11 +16,12 @@ import (
 )
 
 type Handler struct {
-	svc *dictservice.Service
+	svc        *dictservice.Service
+	autofiller *dictservice.Autofiller
 }
 
-func NewHandler(svc *dictservice.Service) *Handler {
-	return &Handler{svc: svc}
+func NewHandler(svc *dictservice.Service, autofiller *dictservice.Autofiller) *Handler {
+	return &Handler{svc: svc, autofiller: autofiller}
 }
 
 // List handles GET /api/dictionary. Every query parameter is optional:
@@ -83,6 +84,34 @@ func (h *Handler) Create(c *echo.Context) error {
 		return err
 	}
 	return response.Created(c, entry)
+}
+
+// Autofill handles POST /api/dictionary/autofill: it suggests the details of the word in the JSON
+// body, {"japaneseText": "..."}, and responds with them (see dictservice.Suggestion). Nothing is
+// saved. Text that isn't Japanese is a 400, and a word the AI doesn't recognise a 422. It's a 503
+// if there's no AI key in the config, and a 502 if the AI fails.
+func (h *Handler) Autofill(c *echo.Context) error {
+	var req struct {
+		JapaneseText string `json:"japaneseText"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+
+	suggestion, err := h.autofiller.Suggest(c.Request().Context(), req.JapaneseText)
+	switch {
+	case errors.Is(err, dictservice.ErrInvalidWord):
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case errors.Is(err, dictservice.ErrUnknownWord):
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, dictservice.ErrAutofillUnavailable):
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "").Wrap(err)
+	case errors.Is(err, dictservice.ErrAutofillFailed):
+		return echo.NewHTTPError(http.StatusBadGateway, "").Wrap(err)
+	case err != nil:
+		return err
+	}
+	return response.OK(c, suggestion)
 }
 
 // intParam reads an integer query parameter, or returns def when it's absent.

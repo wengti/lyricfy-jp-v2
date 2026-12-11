@@ -19,3 +19,11 @@ session:
 user:
   email: "example@hotmail.com"
   password_hash: '__REF__("//secretmanager.googleapis.com/projects/PROJECT_ID/secrets/user-password-hash/versions/latest")'
+
+openrouter:
+  # Leave this section out until the openrouter-api-key secret has a value and the backend that
+  # reads it is deployed (see the root README.md): until then, the backend can't start with it.
+  api_key: '__REF__("//secretmanager.googleapis.com/projects/PROJECT_ID/secrets/openrouter-api-key/versions/latest")'
+  # The OpenRouter model ID (https://openrouter.ai/models). It must support structured outputs and
+  # reasoning. Optional: this is the default.
+  model: "anthropic/claude-sonnet-5.5"
