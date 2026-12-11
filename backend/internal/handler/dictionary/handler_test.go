@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,12 +31,26 @@ func newHandler(entries ...model.DictionaryEntry) (*Handler, *repotest.Dictionar
 // get sends GET /?query to h and returns the status and decoded JSON body.
 func get(t *testing.T, h *Handler, query string) (int, map[string]any) {
 	t.Helper()
+	return send(t, h, httptest.NewRequest(http.MethodGet, "/?"+query, nil))
+}
+
+// post sends POST / with a JSON body to h and returns the status and decoded JSON body.
+func post(t *testing.T, h *Handler, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	return send(t, h, req)
+}
+
+func send(t *testing.T, h *Handler, req *http.Request) (int, map[string]any) {
+	t.Helper()
 	e := echo.New()
 	e.HTTPErrorHandler = response.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	e.GET("/", h.List)
+	e.POST("/", h.Create)
 
 	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?"+query, nil))
+	e.ServeHTTP(rec, req)
 
 	var decoded map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
@@ -151,6 +166,89 @@ func TestList_DatabaseErrorIsHidden(t *testing.T) {
 	repo.Err = errors.New("connection refused to db.internal")
 
 	status, body := get(t, h, "")
+
+	if status != http.StatusInternalServerError || body["error"] != "Internal Server Error" {
+		t.Fatalf("got %d %v, want a generic 500", status, body)
+	}
+}
+
+func TestCreate(t *testing.T) {
+	h, repo := newHandler()
+
+	// Server-controlled fields in the body (id, attemptCount) are ignored
+	status, body := post(t, h, `{
+		"japaneseText": "雨", "hiragana": "あめ", "englishTranslation": "rain",
+		"exampleJapanese": "雨だ。",
+		"exampleFurigana": [{"original": "雨", "reading": "あめ"}, {"original": "だ。", "reading": null}],
+		"exampleEnglish": "It's rain.", "sourceSong": "Song", "sourceArtist": "Artist",
+		"sourceLyricsLine": null, "tags": ["nature"],
+		"id": "mine", "attemptCount": 9
+	}`)
+
+	if status != http.StatusCreated {
+		t.Fatalf("status = %d, want 201 (body %v)", status, body)
+	}
+	entry := body["data"].(map[string]any)
+	wantFields := map[string]any{
+		"id": "new-1", "japaneseText": "雨", "hiragana": "あめ", "englishTranslation": "rain",
+		"exampleJapanese": "雨だ。", "exampleEnglish": "It's rain.", "sourceSong": "Song",
+		"sourceArtist": "Artist", "sourceLyricsLine": nil, "lastAttemptedAt": nil,
+		"attemptCount": float64(0), "successCount": float64(0),
+	}
+	for key, want := range wantFields {
+		if got, ok := entry[key]; !ok || got != want {
+			t.Errorf("%s = %v (present: %v), want %v", key, got, ok, want)
+		}
+	}
+	if tags, ok := entry["tags"].([]any); !ok || len(tags) != 1 || tags[0] != "nature" {
+		t.Errorf("tags = %v, want [nature]", entry["tags"])
+	}
+	if furigana, ok := entry["exampleFurigana"].([]any); !ok || len(furigana) != 2 {
+		t.Errorf("exampleFurigana = %v, want 2 segments", entry["exampleFurigana"])
+	}
+	if len(repo.Entries) != 1 {
+		t.Errorf("repository holds %d entries, want 1", len(repo.Entries))
+	}
+}
+
+func TestCreate_BadRequests(t *testing.T) {
+	const missing = "japaneseText, hiragana and englishTranslation are required"
+	tests := []struct {
+		name, body, wantError string
+	}{
+		{"no body", ``, missing},
+		{"malformed JSON", `{"japaneseText":`, "invalid request body"},
+		{"wrong type", `{"japaneseText": 5}`, "invalid request body"},
+		{"missing field", `{"japaneseText": "雨", "hiragana": "あめ"}`, missing},
+		{
+			"furigana doesn't match the example",
+			`{"japaneseText": "雨", "hiragana": "あめ", "englishTranslation": "rain",
+			  "exampleJapanese": "雨だ。", "exampleFurigana": [{"original": "空", "reading": "そら"}]}`,
+			"exampleFurigana must spell out exampleJapanese",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, repo := newHandler()
+			status, body := post(t, h, tt.body)
+			if status != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body %v)", status, body)
+			}
+			if body["error"] != tt.wantError {
+				t.Errorf("error = %v, want %q", body["error"], tt.wantError)
+			}
+			if len(repo.Entries) != 0 {
+				t.Error("a rejected entry was stored")
+			}
+		})
+	}
+}
+
+func TestCreate_DatabaseErrorIsHidden(t *testing.T) {
+	h, repo := newHandler()
+	repo.Err = errors.New("connection refused to db.internal")
+
+	status, body := post(t, h, `{"japaneseText": "雨", "hiragana": "あめ", "englishTranslation": "rain"}`)
 
 	if status != http.StatusInternalServerError || body["error"] != "Internal Server Error" {
 		t.Fatalf("got %d %v, want a generic 500", status, body)

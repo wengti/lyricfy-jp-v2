@@ -2,6 +2,7 @@ package repotest
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
@@ -33,6 +34,18 @@ func (r *DictionaryRepository) List(_ context.Context, p repository.DictionaryLi
 	start := min(p.Offset, len(r.Entries))
 	end := min(start+p.Limit, len(r.Entries))
 	return r.Entries[start:end], len(r.Entries), nil
+}
+
+// Create appends e to Entries with a made-up ID.
+func (r *DictionaryRepository) Create(_ context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	e.ID = fmt.Sprintf("new-%d", len(r.Entries)+1)
+	r.Entries = append(r.Entries, e)
+	return &e, nil
 }
 
 // Calls returns the parameters of every List call so far.
