@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { BookOpen } from "lucide-react";
+import AddWordButton from "@/components/dictionary/AddWordButton";
 import SearchBar, { SearchBarFallback } from "@/components/dictionary/SearchBar";
 
 // The title and search bar stay on screen while the page under them (the entries) reloads for
@@ -11,6 +12,7 @@ export default function DictionaryLayout({ children }: { children: React.ReactNo
 			<div className="mb-4 flex items-center gap-2">
 				<BookOpen size={22} className="text-indigo-600 dark:text-indigo-400" />
 				<h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">Dictionary</h1>
+				<AddWordButton />
 			</div>
 			{/* useSearchParams has no URL to read while prerendering, so the bar waits for the request */}
 			<Suspense fallback={<SearchBarFallback />}>

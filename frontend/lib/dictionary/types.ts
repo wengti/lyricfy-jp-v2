@@ -1,5 +1,5 @@
-// Shapes returned by GET /api/dictionary. They mirror the backend's model.DictionaryEntry and
-// dictionary service Page; dates arrive as ISO strings.
+// Shapes sent to and returned by the backend's /api/dictionary. They mirror its
+// model.DictionaryEntry and dictionary service types; dates arrive as ISO strings.
 
 /** One piece of an example sentence. reading is null for kana and punctuation. */
 export interface FuriganaSegment {
@@ -34,3 +34,18 @@ export interface DictionaryPage {
 	total: number;
 	totalPages: number;
 }
+
+/** What the user fills in to add a word. Only the first three fields are required. */
+export interface NewEntry {
+	japaneseText: string;
+	hiragana: string;
+	englishTranslation: string;
+	exampleJapanese: string;
+	/** Must spell out exampleJapanese exactly; null when there are no readings */
+	exampleFurigana: FuriganaSegment[] | null;
+	exampleEnglish: string;
+	tags: string[];
+}
+
+/** The details autofill suggests for a word. */
+export type Suggestion = Omit<NewEntry, "japaneseText" | "tags">;
