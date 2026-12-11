@@ -230,3 +230,17 @@ func TestCreate_RepositoryError(t *testing.T) {
 		t.Fatalf("err = %v, want it to wrap %v", err, dbErr)
 	}
 }
+
+func TestCreate_RejectsDuplicatesAfterTrimming(t *testing.T) {
+	repo := &repotest.DictionaryRepository{}
+	svc := NewService(repo)
+	in := NewEntry{JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain"}
+	if _, err := svc.Create(context.Background(), in); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	in.JapaneseText, in.Hiragana = " 雨　", "あめ "
+	if _, err := svc.Create(context.Background(), in); !errors.Is(err, repository.ErrEntryExists) {
+		t.Fatalf("err = %v, want %v", err, repository.ErrEntryExists)
+	}
+}

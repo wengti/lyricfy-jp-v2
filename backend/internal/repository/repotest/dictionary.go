@@ -36,12 +36,17 @@ func (r *DictionaryRepository) List(_ context.Context, p repository.DictionaryLi
 	return r.Entries[start:end], len(r.Entries), nil
 }
 
-// Create appends e to Entries with a made-up ID.
+// Create appends e to Entries with a made-up ID, unless the word is already there.
 func (r *DictionaryRepository) Create(_ context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.Err != nil {
 		return nil, r.Err
+	}
+	for _, old := range r.Entries {
+		if old.JapaneseText == e.JapaneseText && old.Hiragana == e.Hiragana {
+			return nil, repository.ErrEntryExists
+		}
 	}
 	e.ID = fmt.Sprintf("new-%d", len(r.Entries)+1)
 	r.Entries = append(r.Entries, e)

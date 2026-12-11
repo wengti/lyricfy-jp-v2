@@ -254,3 +254,16 @@ func TestCreate_DatabaseErrorIsHidden(t *testing.T) {
 		t.Fatalf("got %d %v, want a generic 500", status, body)
 	}
 }
+
+func TestCreate_Duplicate(t *testing.T) {
+	h, repo := newHandler(model.DictionaryEntry{ID: "1", JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain"})
+
+	status, body := post(t, h, `{"japaneseText": "雨", "hiragana": "あめ", "englishTranslation": "rainfall"}`)
+
+	if status != http.StatusConflict || body["error"] != "this word is already in the dictionary" {
+		t.Fatalf("got %d %v, want a 409", status, body)
+	}
+	if len(repo.Entries) != 1 {
+		t.Errorf("repository holds %d entries, want 1", len(repo.Entries))
+	}
+}

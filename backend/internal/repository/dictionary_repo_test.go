@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -333,5 +334,46 @@ func TestPostgresDictionaryRepository_Create(t *testing.T) {
 	err = db.QueryRow(ctx, `SELECT count(*) FROM dictionary_entries WHERE example_furigana IS NULL`).Scan(&nulls)
 	if err != nil || nulls != 1 {
 		t.Errorf("%d rows with NULL example_furigana (err %v), want 1", nulls, err)
+	}
+}
+
+func TestPostgresDictionaryRepository_Create_RejectsDuplicates(t *testing.T) {
+	repo, _ := seed(t, word{japanese: "上手", hiragana: "じょうず", english: "skilled"})
+
+	tests := []struct {
+		name               string
+		japanese, hiragana string
+		want               error
+	}{
+		{"same Japanese and reading", "上手", "じょうず", repository.ErrEntryExists},
+		{"same Japanese, another reading", "上手", "うわて", nil},
+		{"same reading, other Japanese", "じょうず", "じょうず", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, before := list(t, repo, repository.DictionaryListParams{})
+			_, err := repo.Create(context.Background(), model.DictionaryEntry{
+				JapaneseText: tt.japanese, Hiragana: tt.hiragana, EnglishTranslation: "another meaning",
+				Tags: []string{}, CreatedAt: testNow, UpdatedAt: testNow,
+			})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			wantTotal := before
+			if tt.want == nil {
+				wantTotal++
+			}
+			if _, after := list(t, repo, repository.DictionaryListParams{}); after != wantTotal {
+				t.Errorf("dictionary has %d entries, want %d", after, wantTotal)
+			}
+		})
+	}
+
+	// The original is untouched by the rejected duplicate
+	entries, _, err := repo.List(context.Background(), repository.DictionaryListParams{
+		Sort: repository.SortNewest, Search: "skilled", Limit: 10,
+	})
+	if err != nil || len(entries) != 1 {
+		t.Errorf("original entry: got %d entries (err %v), want 1", len(entries), err)
 	}
 }

@@ -108,8 +108,8 @@ type NewEntry struct {
 }
 
 // Create adds a word to the dictionary and returns the stored entry. Surrounding whitespace is
-// trimmed, and blank optional fields count as absent. Adding a word that's already there is
-// allowed: the same spelling can be a different word.
+// trimmed, and blank optional fields count as absent. If the dictionary
+// already has a word with the same Japanese and reading, it returns repository.ErrEntryExists.
 func (s *Service) Create(ctx context.Context, in NewEntry) (*model.DictionaryEntry, error) {
 	now := s.now().UTC()
 	entry := model.DictionaryEntry{

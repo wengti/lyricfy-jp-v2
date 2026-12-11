@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,6 +11,9 @@ import (
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 )
+
+// ErrEntryExists means the dictionary already has a word with that spelling and reading.
+var ErrEntryExists = errors.New("this word is already in the dictionary")
 
 // DictionarySort is an order the dictionary can be listed in. The values are the ones v1 used,
 // plus success_rate_desc.
@@ -64,7 +68,8 @@ type DictionaryRepository interface {
 	// across all pages. An unknown sort is an error.
 	List(ctx context.Context, p DictionaryListParams) ([]model.DictionaryEntry, int, error)
 	// Create stores e as a new entry and returns it as stored. The database assigns the ID and
-	// quiz results start at zero, so those fields of e are ignored.
+	// quiz results start at zero, so those fields of e are ignored. If an entry already has
+	// the same Japanese and reading, it stores nothing and returns ErrEntryExists.
 	Create(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
 }
 
@@ -139,6 +144,7 @@ func (r *PostgresDictionaryRepository) Create(ctx context.Context, e model.Dicti
 			 example_japanese, example_furigana, example_english,
 			 source_song, source_artist, source_lyrics_line, tags, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		ON CONFLICT (japanese_text, hiragana) DO NOTHING
 		RETURNING `+dictionaryColumns,
 		e.JapaneseText, e.Hiragana, e.EnglishTranslation,
 		e.ExampleJapanese, e.ExampleFurigana, e.ExampleEnglish,
@@ -147,6 +153,9 @@ func (r *PostgresDictionaryRepository) Create(ctx context.Context, e model.Dicti
 		return nil, fmt.Errorf("insert dictionary entry: %w", err)
 	}
 	created, err := pgx.CollectExactlyOneRow(rows, scanDictionaryEntry)
+	if errors.Is(err, pgx.ErrNoRows) { // the conflict above: nothing was inserted
+		return nil, ErrEntryExists
+	}
 	if err != nil {
 		return nil, fmt.Errorf("insert dictionary entry: %w", err)
 	}
