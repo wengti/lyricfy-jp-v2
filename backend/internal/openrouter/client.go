@@ -1,5 +1,5 @@
 // Package openrouter is a small client for OpenRouter's chat completions API, which the app's
-// AI features use to reach Claude.
+// AI features use to reach an LLM.
 package openrouter
 
 import (
@@ -15,7 +15,6 @@ import (
 
 const (
 	defaultBaseURL = "https://openrouter.ai/api/v1"
-	model          = "anthropic/claude-sonnet-5.5"
 
 	// requestTimeout bounds one Complete call, retries included: the user is waiting for it
 	requestTimeout = 60 * time.Second
@@ -44,16 +43,18 @@ type Request struct {
 // Client calls OpenRouter. It's safe for concurrent use.
 type Client struct {
 	apiKey      string
+	model       string
 	baseURL     string          // replaceable in tests
 	retryDelays []time.Duration // waits between attempts; replaceable in tests
 	http        *http.Client
 }
 
-// NewClient returns a client that authenticates with apiKey. If that's empty, every call returns
-// ErrNotConfigured.
-func NewClient(apiKey string) *Client {
+// NewClient returns a client that authenticates with apiKey and uses model, an OpenRouter model
+// ID. If apiKey is empty, every call returns ErrNotConfigured.
+func NewClient(apiKey, model string) *Client {
 	return &Client{
 		apiKey:      apiKey,
+		model:       model,
 		baseURL:     defaultBaseURL,
 		retryDelays: []time.Duration{time.Second, 3 * time.Second},
 		http:        &http.Client{},
@@ -128,14 +129,14 @@ func (c *Client) Complete(ctx context.Context, req Request) ([]byte, error) {
 	}
 
 	body := chatRequest{
-		Model: model,
+		Model: c.model,
 		Messages: []message{
 			{Role: "system", Content: req.System},
 			{Role: "user", Content: req.User},
 		},
 		MaxTokens: req.MaxTokens,
 	}
-	// Sonnet thinks by default. Little is enough for these short tasks, and keeps them quick.
+	// The model may think by default. Little is enough for these short tasks, and keeps them quick.
 	body.Reasoning.Effort = "low"
 	body.ResponseFormat.Type = "json_schema"
 	body.ResponseFormat.JSONSchema = jsonSchema{Name: req.SchemaName, Strict: true, Schema: req.Schema}

@@ -33,7 +33,7 @@ func Register(e *echo.Echo, cfg *config.Config, db *pgxpool.Pool) {
 	authSvc := authservice.NewService(users, sessions, cfg.Session.TTL)
 
 	// Shared by the AI features
-	ai := openrouter.NewClient(cfg.OpenRouter.APIKey)
+	ai := openrouter.NewClient(cfg.OpenRouter.APIKey, cfg.OpenRouter.Model)
 
 	api := e.Group("/api", middleware.RequireFrontend(cfg.Frontend.APIKey))
 	g := groups{

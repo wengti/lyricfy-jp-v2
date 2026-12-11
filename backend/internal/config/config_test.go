@@ -49,6 +49,7 @@ user:
   password_hash: "` + validHash + `"
 openrouter:
   api_key: "openrouter-key"
+  model: "some/model"
 `
 }
 
@@ -156,6 +157,9 @@ func TestLoad_ValidFile(t *testing.T) {
 	if cfg.OpenRouter.APIKey != "openrouter-key" {
 		t.Errorf("openrouter key = %q, want the file's value", cfg.OpenRouter.APIKey)
 	}
+	if cfg.OpenRouter.Model != "some/model" {
+		t.Errorf("openrouter model = %q, want the file's value", cfg.OpenRouter.Model)
+	}
 }
 
 func TestLoad_AppliesDefaults(t *testing.T) {
@@ -208,13 +212,16 @@ func TestLoad_DatabaseURLFromEnvAlone(t *testing.T) {
 
 func TestLoad_OpenRouterIsOptional(t *testing.T) {
 	// The backend must start with a backend-config from before the AI features
-	yaml := strings.Replace(validYAML(), "openrouter:\n  api_key: \"openrouter-key\"\n", "", 1)
+	yaml := strings.Replace(validYAML(), "openrouter:\n  api_key: \"openrouter-key\"\n  model: \"some/model\"\n", "", 1)
 	cfg, err := Load(writeConfig(t, yaml))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if cfg.OpenRouter.APIKey != "" {
 		t.Errorf("openrouter key = %q, want none", cfg.OpenRouter.APIKey)
+	}
+	if cfg.OpenRouter.Model != defaultModel {
+		t.Errorf("openrouter model = %q, want default %q", cfg.OpenRouter.Model, defaultModel)
 	}
 }
 

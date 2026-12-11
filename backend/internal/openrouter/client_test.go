@@ -37,7 +37,7 @@ func newTestClient(t *testing.T, replies ...reply) (*Client, *int) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := NewClient("test-key")
+	c := NewClient("test-key", "some/model")
 	c.baseURL = srv.URL
 	c.retryDelays = []time.Duration{0, 0}
 	return c, &count
@@ -54,7 +54,7 @@ func TestComplete_SendsTheRequest(t *testing.T) {
 		fmt.Fprint(w, okReply)
 	}))
 	defer srv.Close()
-	c := NewClient("test-key")
+	c := NewClient("test-key", "some/model")
 	c.baseURL = srv.URL
 
 	out, err := c.Complete(t.Context(), testRequest)
@@ -67,7 +67,7 @@ func TestComplete_SendsTheRequest(t *testing.T) {
 	if path != "POST /chat/completions" || auth != "Bearer test-key" {
 		t.Errorf("got %q with Authorization %q", path, auth)
 	}
-	if got["model"] != "anthropic/claude-sonnet-5.5" || got["max_tokens"] != float64(100) {
+	if got["model"] != "some/model" || got["max_tokens"] != float64(100) {
 		t.Errorf("model %v, max_tokens %v", got["model"], got["max_tokens"])
 	}
 	messages := got["messages"].([]any)
@@ -82,7 +82,7 @@ func TestComplete_SendsTheRequest(t *testing.T) {
 }
 
 func TestComplete_WithoutAKey(t *testing.T) {
-	if _, err := NewClient("").Complete(t.Context(), testRequest); !errors.Is(err, ErrNotConfigured) {
+	if _, err := NewClient("", "some/model").Complete(t.Context(), testRequest); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v, want %v", err, ErrNotConfigured)
 	}
 }

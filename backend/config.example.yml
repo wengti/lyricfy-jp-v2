@@ -29,3 +29,6 @@ openrouter:
   # Key for the AI features, from https://openrouter.ai/settings/keys (give it a credit limit).
   # Optional: if empty, everything else works and the AI features respond 503.
   api_key: ""
+  # The OpenRouter model ID (https://openrouter.ai/models). It must support structured outputs and
+  # reasoning. Optional: this is the default.
+  model: "anthropic/claude-sonnet-5.5"
