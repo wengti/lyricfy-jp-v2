@@ -24,3 +24,8 @@ user:
   # bcrypt hash of the password, never the password itself.
   # Generate with: go run ./cmd/hashpassword
   password_hash: "$2a$10$replace.with.output.of.hashpassword"
+
+openrouter:
+  # Key for the AI features, from https://openrouter.ai/settings/keys (give it a credit limit).
+  # Optional: if empty, everything else works and the AI features respond 503.
+  api_key: ""

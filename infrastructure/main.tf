@@ -11,6 +11,7 @@ locals {
   secrets = {
     frontend_api_key   = "frontend-api-key"
     user_password_hash = "user-password-hash"
+    openrouter_api_key = "openrouter-api-key"
   }
 }
 

@@ -1,12 +1,14 @@
 package dictionary
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
+	"github.com/wengti/lyricfy-jp-v2/backend/internal/openrouter"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository/repotest"
 	dictservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/dictionary"
@@ -25,13 +28,32 @@ import (
 
 func newHandler(entries ...model.DictionaryEntry) (*Handler, *repotest.DictionaryRepository) {
 	repo := &repotest.DictionaryRepository{Entries: entries}
-	return NewHandler(dictservice.NewService(repo)), repo
+	return NewHandler(dictservice.NewService(repo), dictservice.NewAutofiller(&fakeAI{})), repo
+}
+
+// fakeAI gives a canned reply.
+type fakeAI struct {
+	reply string
+	err   error
+}
+
+func (f *fakeAI) Complete(context.Context, openrouter.Request) ([]byte, error) {
+	return []byte(f.reply), f.err
 }
 
 // get sends GET /?query to h and returns the status and decoded JSON body.
 func get(t *testing.T, h *Handler, query string) (int, map[string]any) {
 	t.Helper()
 	return send(t, h, httptest.NewRequest(http.MethodGet, "/?"+query, nil))
+}
+
+// autofill sends POST /autofill with a JSON body to a handler using ai.
+func autofill(t *testing.T, ai *fakeAI, body string) (int, map[string]any) {
+	t.Helper()
+	h := NewHandler(dictservice.NewService(&repotest.DictionaryRepository{}), dictservice.NewAutofiller(ai))
+	req := httptest.NewRequest(http.MethodPost, "/autofill", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	return send(t, h, req)
 }
 
 // post sends POST / with a JSON body to h and returns the status and decoded JSON body.
@@ -48,6 +70,7 @@ func send(t *testing.T, h *Handler, req *http.Request) (int, map[string]any) {
 	e.HTTPErrorHandler = response.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	e.GET("/", h.List)
 	e.POST("/", h.Create)
+	e.POST("/autofill", h.Autofill)
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
@@ -265,5 +288,62 @@ func TestCreate_Duplicate(t *testing.T) {
 	}
 	if len(repo.Entries) != 1 {
 		t.Errorf("repository holds %d entries, want 1", len(repo.Entries))
+	}
+}
+
+func TestAutofill(t *testing.T) {
+	ai := &fakeAI{reply: `{
+		"hiragana": "あめ", "english_translation": "rain",
+		"example_segments": [{"original": "雨", "reading": "あめ"}, {"original": "だ。", "reading": ""}],
+		"example_english": "It's rain."
+	}`}
+
+	status, body := autofill(t, ai, `{"japaneseText": "雨"}`)
+
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %v", status, body)
+	}
+	want := map[string]any{
+		"hiragana": "あめ", "englishTranslation": "rain", "exampleJapanese": "雨だ。", "exampleEnglish": "It's rain.",
+		"exampleFurigana": []any{
+			map[string]any{"original": "雨", "reading": "あめ"},
+			map[string]any{"original": "だ。", "reading": nil},
+		},
+	}
+	if !reflect.DeepEqual(body["data"], want) {
+		t.Errorf("data = %v, want %v", body["data"], want)
+	}
+}
+
+func TestAutofill_Errors(t *testing.T) {
+	const (
+		invalidWord = "japaneseText must be a Japanese word or phrase of up to 200 characters"
+		ok          = `{"japaneseText": "雨"}`
+	)
+	tests := []struct {
+		name, body string
+		ai         fakeAI
+		wantStatus int
+		wantError  string
+	}{
+		{"malformed JSON", `{"japaneseText":`, fakeAI{}, http.StatusBadRequest, "invalid request body"},
+		{"no word", `{}`, fakeAI{}, http.StatusBadRequest, invalidWord},
+		{"not Japanese", `{"japaneseText": "rain"}`, fakeAI{}, http.StatusBadRequest, invalidWord},
+		{
+			"unknown word", ok,
+			fakeAI{reply: `{"hiragana": "", "english_translation": "", "example_segments": [], "example_english": ""}`},
+			http.StatusUnprocessableEntity, "no such Japanese word or phrase was found",
+		},
+		{"no AI key", ok, fakeAI{err: openrouter.ErrNotConfigured}, http.StatusServiceUnavailable, "Service Unavailable"},
+		// The cause is logged, not shown
+		{"AI down", ok, fakeAI{err: errors.New("openrouter error 402: no credit")}, http.StatusBadGateway, "Bad Gateway"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := autofill(t, &tt.ai, tt.body)
+			if status != tt.wantStatus || body["error"] != tt.wantError {
+				t.Errorf("got %d %v, want %d %q", status, body["error"], tt.wantStatus, tt.wantError)
+			}
+		})
 	}
 }

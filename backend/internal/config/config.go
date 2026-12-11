@@ -22,11 +22,12 @@ const (
 )
 
 type Config struct {
-	Server   ServerConfig   `yaml:"server"`
-	Frontend FrontendConfig `yaml:"frontend"`
-	Database DatabaseConfig `yaml:"database"`
-	Session  SessionConfig  `yaml:"session"`
-	User     UserConfig     `yaml:"user"`
+	Server     ServerConfig     `yaml:"server"`
+	Frontend   FrontendConfig   `yaml:"frontend"`
+	Database   DatabaseConfig   `yaml:"database"`
+	Session    SessionConfig    `yaml:"session"`
+	User       UserConfig       `yaml:"user"`
+	OpenRouter OpenRouterConfig `yaml:"openrouter"`
 }
 
 type ServerConfig struct {
@@ -54,6 +55,12 @@ type SessionConfig struct {
 type UserConfig struct {
 	Email        string `yaml:"email"`
 	PasswordHash string `yaml:"password_hash"`
+}
+
+// OpenRouterConfig is the account the AI features use.
+type OpenRouterConfig struct {
+	// APIKey is optional: without it the server still runs, with the AI features switched off
+	APIKey string `yaml:"api_key"`
 }
 
 // Path returns the config file location: the CONFIG_PATH environment variable,

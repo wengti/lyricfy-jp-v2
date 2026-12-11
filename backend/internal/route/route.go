@@ -13,6 +13,7 @@ import (
 	authhandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/auth"
 	dicthandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/dictionary"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/middleware"
+	"github.com/wengti/lyricfy-jp-v2/backend/internal/openrouter"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
 	authservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/auth"
 	dictservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/dictionary"
@@ -31,6 +32,9 @@ func Register(e *echo.Echo, cfg *config.Config, db *pgxpool.Pool) {
 	sessions := repository.NewPostgresSessionRepository(db)
 	authSvc := authservice.NewService(users, sessions, cfg.Session.TTL)
 
+	// Shared by the AI features
+	ai := openrouter.NewClient(cfg.OpenRouter.APIKey)
+
 	api := e.Group("/api", middleware.RequireFrontend(cfg.Frontend.APIKey))
 	g := groups{
 		public:    api,
@@ -38,16 +42,17 @@ func Register(e *echo.Echo, cfg *config.Config, db *pgxpool.Pool) {
 	}
 
 	registerAuth(g, authSvc)
-	registerDictionary(g, db)
+	registerDictionary(g, db, ai)
 }
 
 // registerDictionary mounts /api/dictionary, for the logged-in user only.
-func registerDictionary(g groups, db *pgxpool.Pool) {
+func registerDictionary(g groups, db *pgxpool.Pool, ai *openrouter.Client) {
 	svc := dictservice.NewService(repository.NewPostgresDictionaryRepository(db))
-	h := dicthandler.NewHandler(svc)
+	h := dicthandler.NewHandler(svc, dictservice.NewAutofiller(ai))
 
 	g.protected.GET("/dictionary", h.List)
 	g.protected.POST("/dictionary", h.Create)
+	g.protected.POST("/dictionary/autofill", h.Autofill)
 }
 
 // registerAuth mounts /api/auth/*. The auth service is passed in because it's shared.

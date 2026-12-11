@@ -11,6 +11,8 @@ locals {
     # user.password_hash in the backend config. A bcrypt hash, but kept secret anyway: a leaked
     # hash can be brute-forced offline.
     user_password_hash = "user-password-hash"
+    # openrouter.api_key in the backend config: pays for the AI features
+    openrouter_api_key = "openrouter-api-key"
     # A Neon organization API key: how the pipeline's Terraform manages the database
     # (infrastructure/versions.tf). Not read by the services.
     neon_api_key = "neon-api-key"

@@ -30,6 +30,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	if cfg.OpenRouter.APIKey == "" {
+		logger.Warn("openrouter.api_key is not set: AI features are off")
+	}
+
 	// Connect and bring the schema up to date before serving. Neon may be waking from suspend,
 	// so allow it time, but fail rather than hang.
 	dbCtx, cancel := context.WithTimeout(context.Background(), time.Minute)

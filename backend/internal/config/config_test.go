@@ -47,6 +47,8 @@ session:
 user:
   email: "me@example.com"
   password_hash: "` + validHash + `"
+openrouter:
+  api_key: "openrouter-key"
 `
 }
 
@@ -151,6 +153,9 @@ func TestLoad_ValidFile(t *testing.T) {
 	if cfg.User.Email != "me@example.com" {
 		t.Errorf("email = %q", cfg.User.Email)
 	}
+	if cfg.OpenRouter.APIKey != "openrouter-key" {
+		t.Errorf("openrouter key = %q, want the file's value", cfg.OpenRouter.APIKey)
+	}
 }
 
 func TestLoad_AppliesDefaults(t *testing.T) {
@@ -198,6 +203,18 @@ func TestLoad_DatabaseURLFromEnvAlone(t *testing.T) {
 	yaml := strings.Replace(validYAML(), `  url: "postgres://file@localhost/lyricfy"`, "", 1)
 	if _, err := Load(writeConfig(t, yaml)); err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+}
+
+func TestLoad_OpenRouterIsOptional(t *testing.T) {
+	// The backend must start with a backend-config from before the AI features
+	yaml := strings.Replace(validYAML(), "openrouter:\n  api_key: \"openrouter-key\"\n", "", 1)
+	cfg, err := Load(writeConfig(t, yaml))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.OpenRouter.APIKey != "" {
+		t.Errorf("openrouter key = %q, want none", cfg.OpenRouter.APIKey)
 	}
 }
 
