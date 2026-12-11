@@ -23,6 +23,10 @@ func OK(c *echo.Context, data any) error {
 	return c.JSON(http.StatusOK, successBody{Data: data})
 }
 
+func Created(c *echo.Context, data any) error {
+	return c.JSON(http.StatusCreated, successBody{Data: data})
+}
+
 func Error(c *echo.Context, status int, message string) error {
 	return c.JSON(status, errorBody{Error: message})
 }

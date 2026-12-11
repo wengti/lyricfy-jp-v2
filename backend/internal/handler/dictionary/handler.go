@@ -63,6 +63,28 @@ func (h *Handler) List(c *echo.Context) error {
 	return response.OK(c, result)
 }
 
+// Create handles POST /api/dictionary: it adds the entry in the JSON body (see
+// dictservice.NewEntry) and responds 201 with it as stored. japaneseText, hiragana and
+// englishTranslation are required. A word that's already there (same Japanese and reading) is
+// a 409.
+func (h *Handler) Create(c *echo.Context) error {
+	var req dictservice.NewEntry
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+
+	entry, err := h.svc.Create(c.Request().Context(), req)
+	switch {
+	case errors.Is(err, dictservice.ErrMissingText), errors.Is(err, dictservice.ErrFuriganaMismatch):
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case errors.Is(err, repository.ErrEntryExists):
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrEntryExists.Error())
+	case err != nil:
+		return err
+	}
+	return response.Created(c, entry)
+}
+
 // intParam reads an integer query parameter, or returns def when it's absent.
 func intParam(c *echo.Context, name string, def int) (int, error) {
 	raw := c.QueryParam(name)

@@ -47,6 +47,7 @@ func registerDictionary(g groups, db *pgxpool.Pool) {
 	h := dicthandler.NewHandler(svc)
 
 	g.protected.GET("/dictionary", h.List)
+	g.protected.POST("/dictionary", h.Create)
 }
 
 // registerAuth mounts /api/auth/*. The auth service is passed in because it's shared.

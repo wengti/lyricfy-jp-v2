@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
@@ -134,5 +136,111 @@ func TestList_RepositoryError(t *testing.T) {
 
 	if _, err := svc.List(context.Background(), query(1, 20)); !errors.Is(err, dbErr) {
 		t.Fatalf("err = %v, want it to wrap %v", err, dbErr)
+	}
+}
+
+func TestCreate_StoresTheEntry(t *testing.T) {
+	repo := &repotest.DictionaryRepository{}
+	reading := "あめ"
+	furigana := []model.FuriganaSegment{{Original: "雨", Reading: &reading}, {Original: "だ。"}}
+
+	svc := NewService(repo)
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	got, err := svc.Create(context.Background(), NewEntry{
+		JapaneseText: " 雨　", Hiragana: "あめ\n", EnglishTranslation: " rain ", // includes a full-width space
+		ExampleJapanese: " 雨だ。 ", ExampleFurigana: furigana, ExampleEnglish: "It's rain.",
+		SourceSong: "Song", SourceArtist: "   ",
+		Tags: []string{" nature ", "", "noun", "nature"},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	example, english, song := "雨だ。", "It's rain.", "Song"
+	want := model.DictionaryEntry{
+		ID: got.ID, JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain",
+		ExampleJapanese: &example, ExampleFurigana: furigana, ExampleEnglish: &english,
+		SourceSong: &song, // the blank artist and absent lyrics line are nil
+		Tags:       []string{"nature", "noun"},
+		CreatedAt:  now, UpdatedAt: now,
+	}
+	if !reflect.DeepEqual(*got, want) {
+		t.Errorf("created %+v, want %+v", *got, want)
+	}
+	if len(repo.Entries) != 1 || !reflect.DeepEqual(repo.Entries[0], want) {
+		t.Errorf("repository holds %+v, want %+v", repo.Entries, want)
+	}
+}
+
+func TestCreate_OnlyRequiredFields(t *testing.T) {
+	got, err := NewService(&repotest.DictionaryRepository{}).Create(context.Background(), NewEntry{
+		JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain",
+		ExampleFurigana: []model.FuriganaSegment{},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if got.Tags == nil {
+		t.Error("Tags is nil; it must encode as [], and the column is NOT NULL")
+	}
+	if got.ExampleFurigana != nil {
+		t.Errorf("ExampleFurigana = %#v, want nil", got.ExampleFurigana)
+	}
+}
+
+func TestCreate_RejectsInvalidEntries(t *testing.T) {
+	valid := NewEntry{JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain"}
+	tests := []struct {
+		name   string
+		change func(*NewEntry)
+		want   error
+	}{
+		{"no Japanese", func(e *NewEntry) { e.JapaneseText = "" }, ErrMissingText},
+		{"blank reading", func(e *NewEntry) { e.Hiragana = "　" }, ErrMissingText},
+		{"blank English", func(e *NewEntry) { e.EnglishTranslation = " " }, ErrMissingText},
+		{"furigana for another sentence", func(e *NewEntry) {
+			e.ExampleJapanese = "雨だ。"
+			e.ExampleFurigana = []model.FuriganaSegment{{Original: "空だ。"}}
+		}, ErrFuriganaMismatch},
+		{"furigana without a sentence", func(e *NewEntry) {
+			e.ExampleFurigana = []model.FuriganaSegment{{Original: "雨だ。"}}
+		}, ErrFuriganaMismatch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &repotest.DictionaryRepository{}
+			in := valid
+			tt.change(&in)
+			if _, err := NewService(repo).Create(context.Background(), in); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if len(repo.Entries) != 0 {
+				t.Error("an invalid entry reached the repository")
+			}
+		})
+	}
+}
+
+func TestCreate_RepositoryError(t *testing.T) {
+	dbErr := errors.New("connection refused")
+	svc := NewService(&repotest.DictionaryRepository{Err: dbErr})
+
+	_, err := svc.Create(context.Background(), NewEntry{JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain"})
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("err = %v, want it to wrap %v", err, dbErr)
+	}
+}
+
+func TestCreate_RejectsDuplicatesAfterTrimming(t *testing.T) {
+	repo := &repotest.DictionaryRepository{}
+	svc := NewService(repo)
+	in := NewEntry{JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain"}
+	if _, err := svc.Create(context.Background(), in); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	in.JapaneseText, in.Hiragana = " 雨　", "あめ "
+	if _, err := svc.Create(context.Background(), in); !errors.Is(err, repository.ErrEntryExists) {
+		t.Fatalf("err = %v, want %v", err, repository.ErrEntryExists)
 	}
 }

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,6 +11,9 @@ import (
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 )
+
+// ErrEntryExists means the dictionary already has a word with that spelling and reading.
+var ErrEntryExists = errors.New("this word is already in the dictionary")
 
 // DictionarySort is an order the dictionary can be listed in. The values are the ones v1 used,
 // plus success_rate_desc.
@@ -63,15 +67,36 @@ type DictionaryRepository interface {
 	// List returns the entries on the page p selects, and how many entries match its filters
 	// across all pages. An unknown sort is an error.
 	List(ctx context.Context, p DictionaryListParams) ([]model.DictionaryEntry, int, error)
+	// Create stores e as a new entry and returns it as stored. The database assigns the ID and
+	// quiz results start at zero, so those fields of e are ignored. If an entry already has
+	// the same Japanese and reading, it stores nothing and returns ErrEntryExists.
+	Create(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
 }
 
-// PostgresDictionaryRepository reads the dictionary_entries table.
+// PostgresDictionaryRepository stores entries in the dictionary_entries table.
 type PostgresDictionaryRepository struct {
 	db *pgxpool.Pool
 }
 
 func NewPostgresDictionaryRepository(db *pgxpool.Pool) *PostgresDictionaryRepository {
 	return &PostgresDictionaryRepository{db: db}
+}
+
+// dictionaryColumns are the columns scanDictionaryEntry reads, in its order.
+const dictionaryColumns = `
+	id, japanese_text, hiragana, english_translation,
+	example_japanese, example_furigana, example_english,
+	source_song, source_artist, source_lyrics_line, tags,
+	attempt_count, success_count, last_attempted_at, created_at, updated_at`
+
+// scanDictionaryEntry reads one row of dictionaryColumns.
+func scanDictionaryEntry(row pgx.CollectableRow) (model.DictionaryEntry, error) {
+	var e model.DictionaryEntry
+	err := row.Scan(&e.ID, &e.JapaneseText, &e.Hiragana, &e.EnglishTranslation,
+		&e.ExampleJapanese, &e.ExampleFurigana, &e.ExampleEnglish,
+		&e.SourceSong, &e.SourceArtist, &e.SourceLyricsLine, &e.Tags,
+		&e.AttemptCount, &e.SuccessCount, &e.LastAttemptedAt, &e.CreatedAt, &e.UpdatedAt)
+	return e, err
 }
 
 // dictionaryFilter is shared by the count and the page. $1 is the escaped search pattern
@@ -97,10 +122,7 @@ func (r *PostgresDictionaryRepository) List(ctx context.Context, p DictionaryLis
 
 	// order comes from the map above, never from the request
 	rows, err := r.db.Query(ctx, `
-		SELECT id, japanese_text, hiragana, english_translation,
-		       example_japanese, example_furigana, example_english,
-		       source_song, source_artist, source_lyrics_line, tags,
-		       attempt_count, success_count, last_attempted_at, created_at, updated_at
+		SELECT `+dictionaryColumns+`
 		FROM dictionary_entries`+dictionaryFilter+`
 		ORDER BY `+order+`
 		LIMIT $3 OFFSET $4`,
@@ -108,18 +130,36 @@ func (r *PostgresDictionaryRepository) List(ctx context.Context, p DictionaryLis
 	if err != nil {
 		return nil, 0, fmt.Errorf("select dictionary entries: %w", err)
 	}
-	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.DictionaryEntry, error) {
-		var e model.DictionaryEntry
-		err := row.Scan(&e.ID, &e.JapaneseText, &e.Hiragana, &e.EnglishTranslation,
-			&e.ExampleJapanese, &e.ExampleFurigana, &e.ExampleEnglish,
-			&e.SourceSong, &e.SourceArtist, &e.SourceLyricsLine, &e.Tags,
-			&e.AttemptCount, &e.SuccessCount, &e.LastAttemptedAt, &e.CreatedAt, &e.UpdatedAt)
-		return e, err
-	})
+	entries, err := pgx.CollectRows(rows, scanDictionaryEntry)
 	if err != nil {
 		return nil, 0, fmt.Errorf("read dictionary entries: %w", err)
 	}
 	return entries, total, nil
+}
+
+func (r *PostgresDictionaryRepository) Create(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error) {
+	rows, err := r.db.Query(ctx, `
+		INSERT INTO dictionary_entries
+			(japanese_text, hiragana, english_translation,
+			 example_japanese, example_furigana, example_english,
+			 source_song, source_artist, source_lyrics_line, tags, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		ON CONFLICT (japanese_text, hiragana) DO NOTHING
+		RETURNING `+dictionaryColumns,
+		e.JapaneseText, e.Hiragana, e.EnglishTranslation,
+		e.ExampleJapanese, e.ExampleFurigana, e.ExampleEnglish,
+		e.SourceSong, e.SourceArtist, e.SourceLyricsLine, e.Tags, e.CreatedAt, e.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("insert dictionary entry: %w", err)
+	}
+	created, err := pgx.CollectExactlyOneRow(rows, scanDictionaryEntry)
+	if errors.Is(err, pgx.ErrNoRows) { // the conflict above: nothing was inserted
+		return nil, ErrEntryExists
+	}
+	if err != nil {
+		return nil, fmt.Errorf("insert dictionary entry: %w", err)
+	}
+	return &created, nil
 }
 
 // escapeLike makes s match literally inside an ILIKE pattern, so a search for "100%" or "a_b"

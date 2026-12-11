@@ -27,6 +27,7 @@ const (
 	testFrontendKey = "frontend-key-that-is-at-least-32-chars"
 	testEmail       = "me@example.com"
 	testPassword    = "correct-password"
+	validEntry      = `{"japaneseText":"雨","hiragana":"あめ","englishTranslation":"rain"}`
 	validLogin      = `{"email":"me@example.com","password":"correct-password"}`
 )
 
@@ -116,6 +117,9 @@ func TestRoutes_AccessRules(t *testing.T) {
 		{"dictionary with key and session", http.MethodGet, "/api/dictionary", requestOpts{frontendKey: testFrontendKey, token: token}, http.StatusOK},
 		{"dictionary without session", http.MethodGet, "/api/dictionary", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
 		{"dictionary with session but no frontend key", http.MethodGet, "/api/dictionary", requestOpts{token: token}, http.StatusUnauthorized},
+		{"add entry with key and session", http.MethodPost, "/api/dictionary", requestOpts{body: validEntry, frontendKey: testFrontendKey, token: token}, http.StatusCreated},
+		{"add entry without session", http.MethodPost, "/api/dictionary", requestOpts{body: validEntry, frontendKey: testFrontendKey}, http.StatusUnauthorized},
+		{"add entry with session but no frontend key", http.MethodPost, "/api/dictionary", requestOpts{body: validEntry, token: token}, http.StatusUnauthorized},
 
 		// Unknown API paths don't reveal whether they exist to logged-out callers
 		{"unknown path without session", http.MethodGet, "/api/nope", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
