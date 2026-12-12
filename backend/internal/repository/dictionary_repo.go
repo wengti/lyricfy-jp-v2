@@ -71,6 +71,9 @@ type DictionaryRepository interface {
 	// quiz results start at zero, so those fields of e are ignored. If an entry already has
 	// the same Japanese and reading, it stores nothing and returns ErrEntryExists.
 	Create(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
+	// Random returns up to limit entries picked at random, in random order. Each entry appears
+	// at most once, so a dictionary smaller than limit comes back whole.
+	Random(ctx context.Context, limit int) ([]model.DictionaryEntry, error)
 }
 
 // PostgresDictionaryRepository stores entries in the dictionary_entries table.
@@ -160,6 +163,23 @@ func (r *PostgresDictionaryRepository) Create(ctx context.Context, e model.Dicti
 		return nil, fmt.Errorf("insert dictionary entry: %w", err)
 	}
 	return &created, nil
+}
+
+func (r *PostgresDictionaryRepository) Random(ctx context.Context, limit int) ([]model.DictionaryEntry, error) {
+	// Sorting the whole table is fine at a personal vocabulary's size
+	rows, err := r.db.Query(ctx, `
+		SELECT `+dictionaryColumns+`
+		FROM dictionary_entries
+		ORDER BY random()
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("select random dictionary entries: %w", err)
+	}
+	entries, err := pgx.CollectRows(rows, scanDictionaryEntry)
+	if err != nil {
+		return nil, fmt.Errorf("read random dictionary entries: %w", err)
+	}
+	return entries, nil
 }
 
 // escapeLike makes s match literally inside an ILIKE pattern, so a search for "100%" or "a_b"

@@ -12,11 +12,13 @@ import (
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/config"
 	authhandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/auth"
 	dicthandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/dictionary"
+	quizhandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/quiz"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/middleware"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/openrouter"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
 	authservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/auth"
 	dictservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/dictionary"
+	quizservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/quiz"
 )
 
 // groups are the two access levels every feature can mount routes on.
@@ -43,6 +45,7 @@ func Register(e *echo.Echo, cfg *config.Config, db *pgxpool.Pool) {
 
 	registerAuth(g, authSvc)
 	registerDictionary(g, db, ai)
+	registerQuiz(g, db)
 }
 
 // registerDictionary mounts /api/dictionary, for the logged-in user only.
@@ -53,6 +56,14 @@ func registerDictionary(g groups, db *pgxpool.Pool, ai *openrouter.Client) {
 	g.protected.GET("/dictionary", h.List)
 	g.protected.POST("/dictionary", h.Create)
 	g.protected.POST("/dictionary/autofill", h.Autofill)
+}
+
+// registerQuiz mounts /api/quiz, for the logged-in user only. The quiz practises the
+// dictionary's words, so it reads them through the dictionary repository.
+func registerQuiz(g groups, db *pgxpool.Pool) {
+	h := quizhandler.NewHandler(quizservice.NewService(repository.NewPostgresDictionaryRepository(db)))
+
+	g.protected.GET("/quiz/words", h.Words)
 }
 
 // registerAuth mounts /api/auth/*. The auth service is passed in because it's shared.

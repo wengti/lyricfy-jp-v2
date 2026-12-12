@@ -11,15 +11,18 @@ import (
 
 // DictionaryRepository is an in-memory repository.DictionaryRepository for testing the layers
 // above it. It pages through Entries in the order given but doesn't sort, search or filter by
-// tag: that's SQL, tested against a real database in the repository package. Calls records
-// what each List was asked for, so tests can check what reached the repository.
+// tag: that's SQL, tested against a real database in the repository package. Random isn't
+// random either: it returns the first entries, so tests are repeatable. Calls records what each
+// List was asked for and RandomCalls each Random limit, so tests can check what reached the
+// repository.
 type DictionaryRepository struct {
 	// Err, when set, is returned by every method, to test what happens when the database fails
 	Err     error
 	Entries []model.DictionaryEntry
 
-	mu    sync.Mutex
-	calls []repository.DictionaryListParams
+	mu          sync.Mutex
+	calls       []repository.DictionaryListParams
+	randomCalls []int
 }
 
 var _ repository.DictionaryRepository = (*DictionaryRepository)(nil)
@@ -51,6 +54,24 @@ func (r *DictionaryRepository) Create(_ context.Context, e model.DictionaryEntry
 	e.ID = fmt.Sprintf("new-%d", len(r.Entries)+1)
 	r.Entries = append(r.Entries, e)
 	return &e, nil
+}
+
+// Random returns the first limit entries, in order.
+func (r *DictionaryRepository) Random(_ context.Context, limit int) ([]model.DictionaryEntry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.randomCalls = append(r.randomCalls, limit)
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	return r.Entries[:min(limit, len(r.Entries))], nil
+}
+
+// RandomCalls returns the limit of every Random call so far.
+func (r *DictionaryRepository) RandomCalls() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]int(nil), r.randomCalls...)
 }
 
 // Calls returns the parameters of every List call so far.

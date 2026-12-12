@@ -377,3 +377,65 @@ func TestPostgresDictionaryRepository_Create_RejectsDuplicates(t *testing.T) {
 		t.Errorf("original entry: got %d entries (err %v), want 1", len(entries), err)
 	}
 }
+
+func TestPostgresDictionaryRepository_Random(t *testing.T) {
+	var words []word
+	for i := range 10 {
+		words = append(words, word{japanese: string(rune('A' + i)), hiragana: "あ", english: "x"})
+	}
+	repo, _ := seed(t, words...)
+
+	t.Run("returns limit distinct entries", func(t *testing.T) {
+		entries, err := repo.Random(context.Background(), 4)
+		if err != nil {
+			t.Fatalf("Random: %v", err)
+		}
+		if len(entries) != 4 {
+			t.Fatalf("got %d entries, want 4", len(entries))
+		}
+		seen := map[string]bool{}
+		for _, e := range entries {
+			if seen[e.ID] {
+				t.Errorf("entry %s returned twice", e.JapaneseText)
+			}
+			seen[e.ID] = true
+		}
+	})
+
+	t.Run("a limit past the dictionary's size returns every entry", func(t *testing.T) {
+		entries, err := repo.Random(context.Background(), 50)
+		if err != nil {
+			t.Fatalf("Random: %v", err)
+		}
+		if len(entries) != 10 {
+			t.Errorf("got %d entries, want 10", len(entries))
+		}
+	})
+
+	t.Run("the order varies", func(t *testing.T) {
+		// Ten entries in the same order twenty times running is a 1 in 10!^19 chance
+		first, _ := repo.Random(context.Background(), 10)
+		for range 20 {
+			next, err := repo.Random(context.Background(), 10)
+			if err != nil {
+				t.Fatalf("Random: %v", err)
+			}
+			if !slices.EqualFunc(first, next, func(a, b model.DictionaryEntry) bool { return a.ID == b.ID }) {
+				return
+			}
+		}
+		t.Error("Random returned the same order every time")
+	})
+}
+
+func TestPostgresDictionaryRepository_Random_EmptyDictionary(t *testing.T) {
+	repo, _ := seed(t)
+
+	entries, err := repo.Random(context.Background(), 5)
+	if err != nil {
+		t.Fatalf("Random: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("got %d entries, want none", len(entries))
+	}
+}
