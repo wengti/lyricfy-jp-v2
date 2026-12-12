@@ -192,6 +192,55 @@ describe("finishing", () => {
 		expect(vi.mocked(saveQuizResults).mock.calls[1]).toEqual(vi.mocked(saveQuizResults).mock.calls[0]);
 	});
 
+	it("offers only a retry of the missed words, which is a round that saves too", async () => {
+		const user = await startQuiz();
+		await answer(user, true);
+		const missed = await answer(user, false);
+		await answer(user, true);
+		await screen.findByText("Results saved");
+
+		expect(screen.queryByRole("button", { name: "New session" })).toBeNull();
+		await user.click(button("Retry missed (1)"));
+
+		// The retry round has just the missed word
+		expect(screen.getAllByRole("button", { name: /^Card \d/ })).toHaveLength(1);
+		expect(currentWord()).toBe(missed);
+		await answer(user, true);
+
+		expect(saveQuizResults).toHaveBeenCalledTimes(2);
+		expect(vi.mocked(saveQuizResults).mock.calls[1][0]).toEqual([{ id: missed.id, correct: true }]);
+		expect(screen.getByText("1 of 1 correct")).toBeInTheDocument();
+		expect(await screen.findByText("Results saved")).toBeInTheDocument();
+		// No misses left: now a new session
+		expect(screen.queryByRole("button", { name: /Retry missed/ })).toBeNull();
+		await user.click(button("New session"));
+		expect(button("Start")).toBeInTheDocument();
+	});
+
+	it("keeps offering a retry while words are still missed", async () => {
+		const user = await startQuiz();
+		for (let i = 0; i < WORDS.length; i++) await answer(user, false);
+		await user.click(await screen.findByRole("button", { name: "Retry missed (3)" }));
+
+		await answer(user, true);
+		await answer(user, false);
+		await answer(user, false);
+
+		expect(await screen.findByRole("button", { name: "Retry missed (2)" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "New session" })).toBeNull();
+	});
+
+	it("waits for the save before a retry", async () => {
+		let finishSave: (v: { error: null }) => void = () => {};
+		vi.mocked(saveQuizResults).mockReturnValue(new Promise((resolve) => (finishSave = resolve)));
+		const user = await startQuiz();
+		for (let i = 0; i < WORDS.length; i++) await answer(user, false);
+
+		expect(button("Retry missed (3)")).toBeDisabled();
+		finishSave({ error: null });
+		await waitFor(() => expect(button("Retry missed (3)")).toBeEnabled());
+	});
+
 	it("waits for the save before a new session, which starts at setup with the last choices", async () => {
 		let finishSave: (v: { error: null }) => void = () => {};
 		vi.mocked(saveQuizResults).mockReturnValue(new Promise((resolve) => (finishSave = resolve)));

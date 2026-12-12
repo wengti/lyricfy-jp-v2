@@ -24,9 +24,10 @@ function shuffle<T>(items: T[]): T[] {
 	return a;
 }
 
-// The quiz page: setup (how to pick the words) → flashcards → summary, then back to setup for a
-// new session, which keeps the last mode and count. The words' counts are saved only when a quiz
-// is finished, never when it's quit part way.
+// The quiz page: setup (how to pick the words) → flashcards → summary. A summary with missed
+// words offers a retry of just those words, a round like any other; once a round has no misses,
+// a new session goes back to setup, which keeps the last mode and count. Each finished round,
+// retries included, saves its words' counts; a round quit part way saves nothing.
 export default function Quiz() {
 	const [phase, setPhase] = useState<Phase>({ name: "setup" });
 	const [mode, setMode] = useState<QuizMode>("random");
@@ -109,6 +110,7 @@ export default function Quiz() {
 					results={phase.results}
 					save={phase.save}
 					onRetrySave={() => save(phase.words, phase.results)}
+					onRetryMissed={(missed) => setPhase({ name: "session", words: shuffle(missed) })}
 					onNewSession={() => setPhase({ name: "setup" })}
 				/>
 			);

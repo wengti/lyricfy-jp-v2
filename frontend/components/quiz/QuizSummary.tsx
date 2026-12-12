@@ -1,24 +1,30 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { Repeat, RotateCcw } from "lucide-react";
 import type { DictionaryEntry } from "@/lib/dictionary/types";
 import type { QuizResult } from "@/lib/quiz/types";
 
 /** Where saving the results has got to: saving, saved, or the message to show if it failed. */
 export type SaveState = { status: "saving" } | { status: "saved" } | { status: "failed"; error: string };
 
+const PRIMARY_BUTTON =
+	"inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50";
+
 interface Props {
 	words: DictionaryEntry[];
 	results: QuizResult[];
 	save: SaveState;
 	onRetrySave: () => void;
+	/** Starts a new round of the words given: the ones missed in this one */
+	onRetryMissed: (missed: DictionaryEntry[]) => void;
 	onNewSession: () => void;
 }
 
-// The score of a finished quiz and the words to review, as in v1. The results are saved as this
-// shows; if that fails the user can retry. A new session waits for the save, so leaving can't
-// interrupt it, but after a failure the user may choose to start one and drop the results.
-export default function QuizSummary({ words, results, save, onRetrySave, onNewSession }: Props) {
+// The score of a finished round and the words to review, as in v1. The results are saved as this
+// shows; if that fails the user can retry the save. The way on is a retry of the missed words
+// while there are any, and a new session only once a round has none. Either waits for the save,
+// so moving on can't interrupt it, but after a failed save the user may move on and drop it.
+export default function QuizSummary({ words, results, save, onRetrySave, onRetryMissed, onNewSession }: Props) {
 	const correct = new Set(results.filter((r) => r.correct).map((r) => r.id));
 	const missed = words.filter((w) => !correct.has(w.id));
 	const total = words.length;
@@ -71,15 +77,22 @@ export default function QuizSummary({ words, results, save, onRetrySave, onNewSe
 				</div>
 			)}
 
-			<button
-				type="button"
-				onClick={onNewSession}
-				disabled={save.status === "saving"}
-				className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-			>
-				<RotateCcw size={15} aria-hidden="true" />
-				New session
-			</button>
+			{missed.length > 0 ? (
+				<button
+					type="button"
+					onClick={() => onRetryMissed(missed)}
+					disabled={save.status === "saving"}
+					className={PRIMARY_BUTTON}
+				>
+					<Repeat size={15} aria-hidden="true" />
+					Retry missed ({missed.length})
+				</button>
+			) : (
+				<button type="button" onClick={onNewSession} disabled={save.status === "saving"} className={PRIMARY_BUTTON}>
+					<RotateCcw size={15} aria-hidden="true" />
+					New session
+				</button>
+			)}
 		</div>
 	);
 }
