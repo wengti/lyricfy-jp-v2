@@ -86,6 +86,32 @@ func (h *Handler) Create(c *echo.Context) error {
 	return response.Created(c, entry)
 }
 
+// Update handles PATCH /api/dictionary/:id: it changes the fields in the JSON body (see
+// dictservice.EntryUpdate) and responds with the whole entry as stored. Fields left out keep
+// their values, so the quiz can send just {"attemptCount": n, "successCount": m}, and the edit
+// form the word's details. An unknown ID is a 404, and Japanese and a reading that belong to
+// another entry a 409.
+func (h *Handler) Update(c *echo.Context) error {
+	var req dictservice.EntryUpdate
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+
+	entry, err := h.svc.Update(c.Request().Context(), c.Param("id"), req)
+	switch {
+	case errors.Is(err, dictservice.ErrMissingText), errors.Is(err, dictservice.ErrFuriganaMismatch),
+		errors.Is(err, dictservice.ErrInvalidCounts):
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case errors.Is(err, repository.ErrEntryNotFound):
+		return echo.NewHTTPError(http.StatusNotFound, repository.ErrEntryNotFound.Error())
+	case errors.Is(err, repository.ErrEntryExists):
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrEntryExists.Error())
+	case err != nil:
+		return err
+	}
+	return response.OK(c, entry)
+}
+
 // Autofill handles POST /api/dictionary/autofill: it suggests the details of the word in the JSON
 // body, {"japaneseText": "..."}, and responds with them (see dictservice.Suggestion). Nothing is
 // saved. Text that isn't Japanese is a 400, and a word the AI doesn't recognise a 422. It's a 503

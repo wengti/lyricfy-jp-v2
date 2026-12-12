@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
@@ -14,6 +15,15 @@ import (
 
 // ErrEntryExists means the dictionary already has a word with that spelling and reading.
 var ErrEntryExists = errors.New("this word is already in the dictionary")
+
+// ErrEntryNotFound means no entry has that ID.
+var ErrEntryNotFound = errors.New("dictionary entry not found")
+
+// Postgres error codes, from https://www.postgresql.org/docs/current/errcodes-appendix.html
+const (
+	pgUniqueViolation = "23505"
+	pgInvalidText     = "22P02" // e.g. an ID that isn't a UUID
+)
 
 // DictionarySort is an order the dictionary can be listed in. The values are the ones v1 used,
 // plus success_rate_desc.
@@ -74,6 +84,12 @@ type DictionaryRepository interface {
 	// Random returns up to limit entries picked at random, in random order. Each entry appears
 	// at most once, so a dictionary smaller than limit comes back whole.
 	Random(ctx context.Context, limit int) ([]model.DictionaryEntry, error)
+	// Get returns the entry with this ID, or ErrEntryNotFound.
+	Get(ctx context.Context, id string) (*model.DictionaryEntry, error)
+	// Update overwrites every field of the entry with e's ID, except CreatedAt, and returns it
+	// as stored. It returns ErrEntryNotFound if there's no such entry, and ErrEntryExists if
+	// another entry already has e's Japanese and reading.
+	Update(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
 }
 
 // PostgresDictionaryRepository stores entries in the dictionary_entries table.
@@ -180,6 +196,55 @@ func (r *PostgresDictionaryRepository) Random(ctx context.Context, limit int) ([
 		return nil, fmt.Errorf("read random dictionary entries: %w", err)
 	}
 	return entries, nil
+}
+
+func (r *PostgresDictionaryRepository) Get(ctx context.Context, id string) (*model.DictionaryEntry, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+dictionaryColumns+` FROM dictionary_entries WHERE id = $1`, id)
+	if err != nil {
+		return nil, fmt.Errorf("select dictionary entry: %w", err)
+	}
+	entry, err := pgx.CollectExactlyOneRow(rows, scanDictionaryEntry)
+	if errors.Is(err, pgx.ErrNoRows) || isPgError(err, pgInvalidText) {
+		return nil, ErrEntryNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read dictionary entry: %w", err)
+	}
+	return &entry, nil
+}
+
+func (r *PostgresDictionaryRepository) Update(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error) {
+	rows, err := r.db.Query(ctx, `
+		UPDATE dictionary_entries SET
+			japanese_text = $2, hiragana = $3, english_translation = $4,
+			example_japanese = $5, example_furigana = $6, example_english = $7,
+			source_song = $8, source_artist = $9, source_lyrics_line = $10, tags = $11,
+			attempt_count = $12, success_count = $13, last_attempted_at = $14, updated_at = $15
+		WHERE id = $1
+		RETURNING `+dictionaryColumns,
+		e.ID, e.JapaneseText, e.Hiragana, e.EnglishTranslation,
+		e.ExampleJapanese, e.ExampleFurigana, e.ExampleEnglish,
+		e.SourceSong, e.SourceArtist, e.SourceLyricsLine, e.Tags,
+		e.AttemptCount, e.SuccessCount, e.LastAttemptedAt, e.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("update dictionary entry: %w", err)
+	}
+	updated, err := pgx.CollectExactlyOneRow(rows, scanDictionaryEntry)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows), isPgError(err, pgInvalidText):
+		return nil, ErrEntryNotFound
+	case isPgError(err, pgUniqueViolation):
+		return nil, ErrEntryExists
+	case err != nil:
+		return nil, fmt.Errorf("update dictionary entry: %w", err)
+	}
+	return &updated, nil
+}
+
+// isPgError reports whether err is a Postgres error with this code.
+func isPgError(err error, code string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == code
 }
 
 // escapeLike makes s match literally inside an ILIKE pattern, so a search for "100%" or "a_b"

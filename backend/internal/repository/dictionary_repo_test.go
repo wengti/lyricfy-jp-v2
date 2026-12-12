@@ -439,3 +439,121 @@ func TestPostgresDictionaryRepository_Random_EmptyDictionary(t *testing.T) {
 		t.Errorf("got %d entries, want none", len(entries))
 	}
 }
+
+// idOf returns the ID of the seeded entry with this Japanese.
+func idOf(t *testing.T, db *pgxpool.Pool, japanese string) string {
+	t.Helper()
+	var id string
+	if err := db.QueryRow(context.Background(), `SELECT id FROM dictionary_entries WHERE japanese_text = $1`, japanese).Scan(&id); err != nil {
+		t.Fatalf("find %q: %v", japanese, err)
+	}
+	return id
+}
+
+func TestPostgresDictionaryRepository_Get(t *testing.T) {
+	repo, db := seed(t, word{japanese: "雨", hiragana: "あめ", english: "rain", attempts: 4, successes: 3})
+	id := idOf(t, db, "雨")
+
+	got, err := repo.Get(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.ID != id || got.JapaneseText != "雨" || got.AttemptCount != 4 || got.SuccessCount != 3 {
+		t.Errorf("got %+v", got)
+	}
+
+	for _, missing := range []string{"f2add063-2eb7-4062-b5ba-7f07b57f140c", "not-a-uuid", ""} {
+		if _, err := repo.Get(context.Background(), missing); !errors.Is(err, repository.ErrEntryNotFound) {
+			t.Errorf("Get(%q): err = %v, want %v", missing, err, repository.ErrEntryNotFound)
+		}
+	}
+}
+
+func TestPostgresDictionaryRepository_Update(t *testing.T) {
+	repo, db := seed(t,
+		word{japanese: "雨", hiragana: "あめ", english: "rain"},
+		word{japanese: "空", hiragana: "そら", english: "sky"},
+	)
+	ctx := context.Background()
+	ptr := func(s string) *string { return &s }
+	id := idOf(t, db, "雨")
+	attempted := testNow.Add(time.Hour)
+
+	want := model.DictionaryEntry{
+		ID: id, JapaneseText: "大雨", Hiragana: "おおあめ", EnglishTranslation: "heavy rain",
+		ExampleJapanese: ptr("大雨だ"),
+		ExampleFurigana: []model.FuriganaSegment{{Original: "大雨", Reading: ptr("おおあめ")}, {Original: "だ"}},
+		ExampleEnglish:  ptr("It's pouring"),
+		SourceSong:      ptr("Song"), SourceArtist: ptr("Artist"), SourceLyricsLine: ptr("a line"),
+		Tags:         []string{"weather"},
+		AttemptCount: 5, SuccessCount: 2, LastAttemptedAt: &attempted,
+		// CreatedAt is ignored: it keeps the stored value
+		CreatedAt: testNow.Add(-24 * time.Hour), UpdatedAt: testNow.Add(2 * time.Hour),
+	}
+	got, err := repo.Update(ctx, want)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	stored, err := repo.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !reflect.DeepEqual(got, stored) {
+		t.Errorf("Update returned %+v, but stored %+v", got, stored)
+	}
+	want.CreatedAt = testNow // seeded first
+	if !stored.CreatedAt.Equal(want.CreatedAt) || !stored.UpdatedAt.Equal(want.UpdatedAt) || !stored.LastAttemptedAt.Equal(attempted) {
+		t.Errorf("times = %v / %v / %v", stored.CreatedAt, stored.UpdatedAt, stored.LastAttemptedAt)
+	}
+	// Compare the rest with times normalised away
+	stored.CreatedAt, stored.UpdatedAt, stored.LastAttemptedAt = want.CreatedAt, want.UpdatedAt, want.LastAttemptedAt
+	if !reflect.DeepEqual(*stored, want) {
+		t.Errorf("stored %+v, want %+v", *stored, want)
+	}
+
+	// The other entry is untouched
+	if other, _ := repo.Get(ctx, idOf(t, db, "空")); other.EnglishTranslation != "sky" {
+		t.Errorf("other entry changed: %+v", other)
+	}
+
+	// Clearing the optional fields stores NULLs
+	bare := model.DictionaryEntry{ID: id, JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain", Tags: []string{}, UpdatedAt: testNow}
+	got, err = repo.Update(ctx, bare)
+	if err != nil {
+		t.Fatalf("Update to bare: %v", err)
+	}
+	if got.ExampleJapanese != nil || got.ExampleFurigana != nil || got.LastAttemptedAt != nil || got.SourceSong != nil {
+		t.Errorf("optional fields should be nil: %+v", got)
+	}
+}
+
+func TestPostgresDictionaryRepository_Update_Errors(t *testing.T) {
+	repo, db := seed(t,
+		word{japanese: "雨", hiragana: "あめ", english: "rain"},
+		word{japanese: "空", hiragana: "そら", english: "sky"},
+	)
+	ctx := context.Background()
+	entry := func(id, japanese, hiragana string) model.DictionaryEntry {
+		return model.DictionaryEntry{ID: id, JapaneseText: japanese, Hiragana: hiragana, EnglishTranslation: "x", Tags: []string{}, UpdatedAt: testNow}
+	}
+
+	// Taking another entry's spelling and reading
+	if _, err := repo.Update(ctx, entry(idOf(t, db, "雨"), "空", "そら")); !errors.Is(err, repository.ErrEntryExists) {
+		t.Errorf("duplicate: err = %v, want %v", err, repository.ErrEntryExists)
+	}
+	// Keeping its own spelling and reading is fine
+	if _, err := repo.Update(ctx, entry(idOf(t, db, "雨"), "雨", "あめ")); err != nil {
+		t.Errorf("same word: %v", err)
+	}
+	for _, missing := range []string{"f2add063-2eb7-4062-b5ba-7f07b57f140c", "not-a-uuid"} {
+		if _, err := repo.Update(ctx, entry(missing, "風", "かぜ")); !errors.Is(err, repository.ErrEntryNotFound) {
+			t.Errorf("Update(%q): err = %v, want %v", missing, err, repository.ErrEntryNotFound)
+		}
+	}
+	// The database enforces the counts too
+	bad := entry(idOf(t, db, "雨"), "雨", "あめ")
+	bad.AttemptCount, bad.SuccessCount = 1, 2
+	if _, err := repo.Update(ctx, bad); err == nil {
+		t.Error("successCount > attemptCount was stored")
+	}
+}

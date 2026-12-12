@@ -64,6 +64,14 @@ func post(t *testing.T, h *Handler, body string) (int, map[string]any) {
 	return send(t, h, req)
 }
 
+// patch sends PATCH /id with a JSON body to h and returns the status and decoded JSON body.
+func patch(t *testing.T, h *Handler, id, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPatch, "/"+id, strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	return send(t, h, req)
+}
+
 func send(t *testing.T, h *Handler, req *http.Request) (int, map[string]any) {
 	t.Helper()
 	e := echo.New()
@@ -71,6 +79,7 @@ func send(t *testing.T, h *Handler, req *http.Request) (int, map[string]any) {
 	e.GET("/", h.List)
 	e.POST("/", h.Create)
 	e.POST("/autofill", h.Autofill)
+	e.PATCH("/:id", h.Update)
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
@@ -345,5 +354,110 @@ func TestAutofill_Errors(t *testing.T) {
 				t.Errorf("got %d %v, want %d %q", status, body["error"], tt.wantStatus, tt.wantError)
 			}
 		})
+	}
+}
+
+func rain() model.DictionaryEntry {
+	return model.DictionaryEntry{ID: "1", JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain", Tags: []string{}}
+}
+
+func TestUpdate_QuizResults(t *testing.T) {
+	h, repo := newHandler(rain())
+
+	status, body := patch(t, h, "1", `{"attemptCount": 1, "successCount": 1}`)
+
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %v)", status, body)
+	}
+	entry := body["data"].(map[string]any)
+	if entry["id"] != "1" || entry["japaneseText"] != "雨" || entry["attemptCount"] != float64(1) ||
+		entry["successCount"] != float64(1) || entry["lastAttemptedAt"] == nil {
+		t.Errorf("entry = %v", entry)
+	}
+	if repo.Entries[0].AttemptCount != 1 {
+		t.Errorf("repository holds %+v", repo.Entries[0])
+	}
+}
+
+func TestUpdate_Details(t *testing.T) {
+	h, repo := newHandler(rain())
+
+	// Fields left out keep their values; server-controlled ones (id, createdAt) are ignored
+	status, body := patch(t, h, "1", `{
+		"englishTranslation": "rainfall", "exampleJapanese": "雨だ。",
+		"exampleFurigana": [{"original": "雨", "reading": "あめ"}, {"original": "だ。", "reading": null}],
+		"tags": ["nature"], "sourceSong": null, "id": "mine", "createdAt": "2020-01-01T00:00:00Z"
+	}`)
+
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %v)", status, body)
+	}
+	got := repo.Entries[0]
+	if got.ID != "1" || got.JapaneseText != "雨" || got.EnglishTranslation != "rainfall" ||
+		got.ExampleJapanese == nil || *got.ExampleJapanese != "雨だ。" || len(got.ExampleFurigana) != 2 ||
+		!reflect.DeepEqual(got.Tags, []string{"nature"}) || !got.CreatedAt.IsZero() || got.LastAttemptedAt != nil {
+		t.Errorf("repository holds %+v", got)
+	}
+}
+
+func TestUpdate_BadRequests(t *testing.T) {
+	tests := []struct {
+		name, body, wantError string
+	}{
+		{"malformed JSON", `{"englishTranslation":`, "invalid request body"},
+		{"wrong type", `{"attemptCount": "5"}`, "invalid request body"},
+		{"fractional count", `{"attemptCount": 1.5}`, "invalid request body"},
+		{"blank required field", `{"hiragana": " "}`, "japaneseText, hiragana and englishTranslation are required"},
+		{"furigana doesn't match", `{"exampleFurigana": [{"original": "空", "reading": "そら"}]}`, "exampleFurigana must spell out exampleJapanese"},
+		{"successes exceed attempts", `{"attemptCount": 1, "successCount": 2}`, dictservice.ErrInvalidCounts.Error()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, repo := newHandler(rain())
+			status, body := patch(t, h, "1", tt.body)
+			if status != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body %v)", status, body)
+			}
+			if body["error"] != tt.wantError {
+				t.Errorf("error = %v, want %q", body["error"], tt.wantError)
+			}
+			if !reflect.DeepEqual(repo.Entries[0], rain()) {
+				t.Error("a rejected update was stored")
+			}
+		})
+	}
+}
+
+func TestUpdate_NotFound(t *testing.T) {
+	h, _ := newHandler(rain())
+
+	status, body := patch(t, h, "2", `{"attemptCount": 1}`)
+
+	if status != http.StatusNotFound || body["error"] != "dictionary entry not found" {
+		t.Fatalf("got %d %v, want a 404", status, body)
+	}
+}
+
+func TestUpdate_Duplicate(t *testing.T) {
+	h, repo := newHandler(rain(), model.DictionaryEntry{ID: "2", JapaneseText: "空", Hiragana: "そら", EnglishTranslation: "sky"})
+
+	status, body := patch(t, h, "1", `{"japaneseText": "空", "hiragana": "そら"}`)
+
+	if status != http.StatusConflict || body["error"] != "this word is already in the dictionary" {
+		t.Fatalf("got %d %v, want a 409", status, body)
+	}
+	if repo.Entries[0].JapaneseText != "雨" {
+		t.Errorf("entry changed: %+v", repo.Entries[0])
+	}
+}
+
+func TestUpdate_DatabaseErrorIsHidden(t *testing.T) {
+	h, repo := newHandler(rain())
+	repo.Err = errors.New("connection refused to db.internal")
+
+	status, body := patch(t, h, "1", `{"attemptCount": 1}`)
+
+	if status != http.StatusInternalServerError || body["error"] != "Internal Server Error" {
+		t.Fatalf("got %d %v, want a generic 500", status, body)
 	}
 }
