@@ -4,7 +4,7 @@ import type { DictionaryEntry, FuriganaSegment } from "@/lib/dictionary/types";
 // both and hides one with CSS, as v1 did.
 
 /** The example sentence, with readings above the kanji when there are any. */
-function ExampleSentence({ text, furigana }: { text: string; furigana: FuriganaSegment[] | null }) {
+export function ExampleSentence({ text, furigana }: { text: string; furigana: FuriganaSegment[] | null }) {
 	if (!furigana || furigana.length === 0) return <>{text}</>;
 	return (
 		<>

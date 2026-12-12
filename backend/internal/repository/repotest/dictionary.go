@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
@@ -103,6 +104,31 @@ func (r *DictionaryRepository) Update(_ context.Context, e model.DictionaryEntry
 		}
 	}
 	return nil, repository.ErrEntryNotFound
+}
+
+// RecordResults updates the counts of the entries the results name, skipping unknown IDs, as
+// the real one does. It doesn't check IDs are UUIDs.
+func (r *DictionaryRepository) RecordResults(_ context.Context, results []repository.QuizResult, at time.Time) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return 0, r.Err
+	}
+	updated := 0
+	for _, res := range results {
+		for i := range r.Entries {
+			if r.Entries[i].ID != res.ID {
+				continue
+			}
+			r.Entries[i].AttemptCount++
+			if res.Correct {
+				r.Entries[i].SuccessCount++
+			}
+			r.Entries[i].LastAttemptedAt = &at
+			updated++
+		}
+	}
+	return updated, nil
 }
 
 // RandomCalls returns the limit of every Random call so far.

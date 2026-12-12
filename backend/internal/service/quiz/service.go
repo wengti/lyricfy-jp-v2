@@ -1,10 +1,12 @@
 // Package quiz holds the business logic for the flashcard quiz: picking which dictionary words
-// to practise.
+// to practise, and recording how a finished quiz went.
 package quiz
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
@@ -28,16 +30,19 @@ const (
 )
 
 var (
-	ErrInvalidMode  = fmt.Errorf("mode must be %q or %q", ModeNewest, ModeRandom)
-	ErrInvalidCount = fmt.Errorf("count must be between 1 and %d", MaxCount)
+	ErrInvalidMode    = fmt.Errorf("mode must be %q or %q", ModeNewest, ModeRandom)
+	ErrInvalidCount   = fmt.Errorf("count must be between 1 and %d", MaxCount)
+	ErrInvalidResults = fmt.Errorf("results must name between 1 and %d words, each once", MaxCount)
+	ErrUnknownWord    = errors.New("a result names a word ID that isn't valid")
 )
 
 type Service struct {
 	entries repository.DictionaryRepository
+	now     func() time.Time // replaceable in tests
 }
 
 func NewService(entries repository.DictionaryRepository) *Service {
-	return &Service{entries: entries}
+	return &Service{entries: entries, now: time.Now}
 }
 
 // SelectWords picks up to count words for a quiz, the way mode says. A dictionary with fewer
@@ -69,4 +74,30 @@ func (s *Service) SelectWords(ctx context.Context, mode Mode, count int) ([]mode
 		words = []model.DictionaryEntry{} // [] in the JSON, not null
 	}
 	return words, nil
+}
+
+// RecordResults saves the answers of a finished quiz: each word gets one more attempt, and one
+// more success if it was answered correctly. A quiz left unfinished is never sent, so its words
+// keep their counts. All results are saved or none are. Words deleted during the quiz are
+// skipped; it returns how many words were updated.
+func (s *Service) RecordResults(ctx context.Context, results []repository.QuizResult) (int, error) {
+	if len(results) < 1 || len(results) > MaxCount {
+		return 0, ErrInvalidResults
+	}
+	seen := make(map[string]bool, len(results))
+	for _, r := range results {
+		if r.ID == "" || seen[r.ID] {
+			return 0, ErrInvalidResults
+		}
+		seen[r.ID] = true
+	}
+
+	n, err := s.entries.RecordResults(ctx, results, s.now().UTC())
+	if errors.Is(err, repository.ErrEntryNotFound) {
+		return 0, ErrUnknownWord
+	}
+	if err != nil {
+		return 0, fmt.Errorf("record quiz results: %w", err)
+	}
+	return n, nil
 }

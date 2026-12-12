@@ -86,6 +86,9 @@ func loginToken(t *testing.T, e *echo.Echo) string {
 	return body["data"].(map[string]any)["token"].(string)
 }
 
+// quizResults names a well-formed ID with no entry: it's skipped, so the request succeeds
+const quizResults = `{"results": [{"id": "f2add063-2eb7-4062-b5ba-7f07b57f140c", "correct": true}]}`
+
 func TestRoutes_AccessRules(t *testing.T) {
 	e := newTestServer(t)
 	token := loginToken(t, e)
@@ -134,6 +137,9 @@ func TestRoutes_AccessRules(t *testing.T) {
 		{"quiz words with key and session", http.MethodGet, "/api/quiz/words?mode=random&count=5", requestOpts{frontendKey: testFrontendKey, token: token}, http.StatusOK},
 		{"quiz words without session", http.MethodGet, "/api/quiz/words", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
 		{"quiz words with session but no frontend key", http.MethodGet, "/api/quiz/words", requestOpts{token: token}, http.StatusUnauthorized},
+		{"quiz results with key and session", http.MethodPost, "/api/quiz/results", requestOpts{body: quizResults, frontendKey: testFrontendKey, token: token}, http.StatusOK},
+		{"quiz results without session", http.MethodPost, "/api/quiz/results", requestOpts{body: quizResults, frontendKey: testFrontendKey}, http.StatusUnauthorized},
+		{"quiz results with session but no frontend key", http.MethodPost, "/api/quiz/results", requestOpts{body: quizResults, token: token}, http.StatusUnauthorized},
 
 		// Unknown API paths don't reveal whether they exist to logged-out callers
 		{"unknown path without session", http.MethodGet, "/api/nope", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
