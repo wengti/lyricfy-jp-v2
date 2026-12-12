@@ -56,6 +56,7 @@ func registerDictionary(g groups, db *pgxpool.Pool, ai *openrouter.Client) {
 	g.protected.GET("/dictionary", h.List)
 	g.protected.POST("/dictionary", h.Create)
 	g.protected.POST("/dictionary/autofill", h.Autofill)
+	g.protected.PATCH("/dictionary/:id", h.Update)
 }
 
 // registerQuiz mounts /api/quiz, for the logged-in user only. The quiz practises the

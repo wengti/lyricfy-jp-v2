@@ -125,6 +125,11 @@ func TestRoutes_AccessRules(t *testing.T) {
 		{"autofill without session", http.MethodPost, "/api/dictionary/autofill", requestOpts{body: validEntry, frontendKey: testFrontendKey}, http.StatusUnauthorized},
 		{"autofill with session but no frontend key", http.MethodPost, "/api/dictionary/autofill", requestOpts{body: validEntry, token: token}, http.StatusUnauthorized},
 
+		// Editing needs them too. The entry doesn't exist, so a request that's let through gets a 404
+		{"edit entry with key and session", http.MethodPatch, "/api/dictionary/f2add063-2eb7-4062-b5ba-7f07b57f140c", requestOpts{body: validEntry, frontendKey: testFrontendKey, token: token}, http.StatusNotFound},
+		{"edit entry without session", http.MethodPatch, "/api/dictionary/f2add063-2eb7-4062-b5ba-7f07b57f140c", requestOpts{body: validEntry, frontendKey: testFrontendKey}, http.StatusUnauthorized},
+		{"edit entry with session but no frontend key", http.MethodPatch, "/api/dictionary/f2add063-2eb7-4062-b5ba-7f07b57f140c", requestOpts{body: validEntry, token: token}, http.StatusUnauthorized},
+
 		// The quiz needs the frontend key and a session
 		{"quiz words with key and session", http.MethodGet, "/api/quiz/words?mode=random&count=5", requestOpts{frontendKey: testFrontendKey, token: token}, http.StatusOK},
 		{"quiz words without session", http.MethodGet, "/api/quiz/words", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},

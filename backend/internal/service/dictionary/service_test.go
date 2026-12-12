@@ -244,3 +244,152 @@ func TestCreate_RejectsDuplicatesAfterTrimming(t *testing.T) {
 		t.Fatalf("err = %v, want %v", err, repository.ErrEntryExists)
 	}
 }
+
+// stored is the entry the update tests start from.
+func stored() model.DictionaryEntry {
+	example, song := "雨だ", "Song"
+	reading := "あめ"
+	last := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	created := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	return model.DictionaryEntry{
+		ID: "1", JapaneseText: "雨", Hiragana: "あめ", EnglishTranslation: "rain",
+		ExampleJapanese: &example,
+		ExampleFurigana: []model.FuriganaSegment{{Original: "雨", Reading: &reading}, {Original: "だ"}},
+		SourceSong:      &song, Tags: []string{"nature"},
+		AttemptCount: 4, SuccessCount: 3, LastAttemptedAt: &last,
+		CreatedAt: created, UpdatedAt: created,
+	}
+}
+
+func updateService(entries ...model.DictionaryEntry) (*Service, *repotest.DictionaryRepository, time.Time) {
+	repo := &repotest.DictionaryRepository{Entries: entries}
+	svc := NewService(repo)
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	return svc, repo, now
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestUpdate_QuizResults(t *testing.T) {
+	svc, repo, now := updateService(stored())
+
+	got, err := svc.Update(context.Background(), "1", EntryUpdate{AttemptCount: ptr(5), SuccessCount: ptr(4)})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	want := stored()
+	want.AttemptCount, want.SuccessCount = 5, 4
+	want.LastAttemptedAt, want.UpdatedAt = &now, now
+	if !reflect.DeepEqual(*got, want) {
+		t.Errorf("updated %+v, want %+v", *got, want)
+	}
+	if !reflect.DeepEqual(repo.Entries[0], want) {
+		t.Errorf("repository holds %+v, want %+v", repo.Entries[0], want)
+	}
+}
+
+func TestUpdate_LastAttemptedAtOnlyMovesWhenAttemptsGoUp(t *testing.T) {
+	for _, attempts := range []int{4, 3} { // unchanged, corrected down
+		svc, _, _ := updateService(stored())
+		got, err := svc.Update(context.Background(), "1", EntryUpdate{AttemptCount: ptr(attempts), SuccessCount: ptr(2)})
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if !got.LastAttemptedAt.Equal(*stored().LastAttemptedAt) {
+			t.Errorf("attempts %d: LastAttemptedAt = %v, want it unchanged", attempts, got.LastAttemptedAt)
+		}
+	}
+}
+
+func TestUpdate_Details(t *testing.T) {
+	svc, _, now := updateService(stored())
+
+	got, err := svc.Update(context.Background(), "1", EntryUpdate{
+		JapaneseText: ptr(" 大雨 "), Hiragana: ptr("おおあめ"), EnglishTranslation: ptr(" heavy rain"),
+		ExampleJapanese: ptr("大雨"), ExampleFurigana: &[]model.FuriganaSegment{{Original: "大雨"}},
+		ExampleEnglish: ptr(" Downpour "),
+		SourceSong:     ptr("  "), // blank clears it
+		Tags:           &[]string{"weather", " weather", ""},
+	})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	want := stored()
+	want.JapaneseText, want.Hiragana, want.EnglishTranslation = "大雨", "おおあめ", "heavy rain"
+	want.ExampleJapanese, want.ExampleEnglish = ptr("大雨"), ptr("Downpour")
+	want.ExampleFurigana = []model.FuriganaSegment{{Original: "大雨"}}
+	want.SourceSong = nil
+	want.Tags = []string{"weather"}
+	want.UpdatedAt = now // quiz results and LastAttemptedAt are untouched
+	if !reflect.DeepEqual(*got, want) {
+		t.Errorf("updated %+v, want %+v", *got, want)
+	}
+}
+
+func TestUpdate_ClearsTheExample(t *testing.T) {
+	svc, _, _ := updateService(stored())
+
+	got, err := svc.Update(context.Background(), "1", EntryUpdate{
+		ExampleJapanese: ptr(""), ExampleFurigana: &[]model.FuriganaSegment{}, Tags: &[]string{},
+	})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if got.ExampleJapanese != nil || got.ExampleFurigana != nil {
+		t.Errorf("example = %v / %v, want both nil", got.ExampleJapanese, got.ExampleFurigana)
+	}
+	if got.Tags == nil || len(got.Tags) != 0 {
+		t.Errorf("Tags = %#v, want an empty, non-nil slice", got.Tags)
+	}
+}
+
+func TestUpdate_RejectsInvalidUpdates(t *testing.T) {
+	tests := []struct {
+		name string
+		in   EntryUpdate
+		want error
+	}{
+		{"blank Japanese", EntryUpdate{JapaneseText: ptr(" ")}, ErrMissingText},
+		{"blank reading", EntryUpdate{Hiragana: ptr("")}, ErrMissingText},
+		{"blank English", EntryUpdate{EnglishTranslation: ptr("　")}, ErrMissingText},
+		// The stored furigana spells the old sentence
+		{"new sentence, old furigana", EntryUpdate{ExampleJapanese: ptr("空だ")}, ErrFuriganaMismatch},
+		{"sentence cleared, old furigana", EntryUpdate{ExampleJapanese: ptr("")}, ErrFuriganaMismatch},
+		{"furigana for another sentence", EntryUpdate{ExampleFurigana: &[]model.FuriganaSegment{{Original: "空"}}}, ErrFuriganaMismatch},
+		{"negative attempts", EntryUpdate{AttemptCount: ptr(-1), SuccessCount: ptr(0)}, ErrInvalidCounts},
+		{"negative successes", EntryUpdate{SuccessCount: ptr(-1)}, ErrInvalidCounts},
+		{"more successes than attempts", EntryUpdate{SuccessCount: ptr(5)}, ErrInvalidCounts},
+		{"attempts below stored successes", EntryUpdate{AttemptCount: ptr(2)}, ErrInvalidCounts},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, repo, _ := updateService(stored())
+			if _, err := svc.Update(context.Background(), "1", tt.in); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if !reflect.DeepEqual(repo.Entries[0], stored()) {
+				t.Error("an invalid update reached the repository")
+			}
+		})
+	}
+}
+
+func TestUpdate_RepositoryErrors(t *testing.T) {
+	other := model.DictionaryEntry{ID: "2", JapaneseText: "空", Hiragana: "そら", EnglishTranslation: "sky"}
+	svc, _, _ := updateService(stored(), other)
+
+	if _, err := svc.Update(context.Background(), "nope", EntryUpdate{}); !errors.Is(err, repository.ErrEntryNotFound) {
+		t.Errorf("unknown ID: err = %v, want %v", err, repository.ErrEntryNotFound)
+	}
+	_, err := svc.Update(context.Background(), "1", EntryUpdate{JapaneseText: ptr("空 "), Hiragana: ptr("そら")})
+	if !errors.Is(err, repository.ErrEntryExists) {
+		t.Errorf("another entry's word: err = %v, want %v", err, repository.ErrEntryExists)
+	}
+
+	dbErr := errors.New("connection refused")
+	svc = NewService(&repotest.DictionaryRepository{Err: dbErr})
+	if _, err := svc.Update(context.Background(), "1", EntryUpdate{}); !errors.Is(err, dbErr) {
+		t.Errorf("err = %v, want it to wrap %v", err, dbErr)
+	}
+}

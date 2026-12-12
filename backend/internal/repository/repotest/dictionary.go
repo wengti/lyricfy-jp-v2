@@ -67,6 +67,44 @@ func (r *DictionaryRepository) Random(_ context.Context, limit int) ([]model.Dic
 	return r.Entries[:min(limit, len(r.Entries))], nil
 }
 
+// Get returns a copy of the entry with this ID.
+func (r *DictionaryRepository) Get(_ context.Context, id string) (*model.DictionaryEntry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	for _, e := range r.Entries {
+		if e.ID == id {
+			return &e, nil
+		}
+	}
+	return nil, repository.ErrEntryNotFound
+}
+
+// Update replaces the entry with e's ID, keeping its CreatedAt, unless another entry already
+// has e's Japanese and reading.
+func (r *DictionaryRepository) Update(_ context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	for _, old := range r.Entries {
+		if old.ID != e.ID && old.JapaneseText == e.JapaneseText && old.Hiragana == e.Hiragana {
+			return nil, repository.ErrEntryExists
+		}
+	}
+	for i, old := range r.Entries {
+		if old.ID == e.ID {
+			e.CreatedAt = old.CreatedAt
+			r.Entries[i] = e
+			return &e, nil
+		}
+	}
+	return nil, repository.ErrEntryNotFound
+}
+
 // RandomCalls returns the limit of every Random call so far.
 func (r *DictionaryRepository) RandomCalls() []int {
 	r.mu.Lock()

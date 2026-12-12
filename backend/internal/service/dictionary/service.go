@@ -1,5 +1,5 @@
 // Package dictionary holds the business logic for the vocabulary list: listing it a page at a
-// time, sorted and filtered, and adding to it.
+// time, sorted and filtered, adding to it and editing it.
 package dictionary
 
 import (
@@ -28,6 +28,7 @@ var (
 
 	ErrMissingText      = errors.New("japaneseText, hiragana and englishTranslation are required")
 	ErrFuriganaMismatch = errors.New("exampleFurigana must spell out exampleJapanese")
+	ErrInvalidCounts    = errors.New("attemptCount and successCount can't be negative, and successCount can't exceed attemptCount")
 )
 
 // ListQuery asks for one page of the dictionary. Page counts from 1.
@@ -125,16 +126,11 @@ func (s *Service) Create(ctx context.Context, in NewEntry) (*model.DictionaryEnt
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	if entry.JapaneseText == "" || entry.Hiragana == "" || entry.EnglishTranslation == "" {
-		return nil, ErrMissingText
-	}
 	if len(in.ExampleFurigana) > 0 {
-		// The frontend shows the furigana in place of the sentence, so if they differed it would
-		// show the wrong sentence
-		if spell(in.ExampleFurigana) != strings.TrimSpace(in.ExampleJapanese) {
-			return nil, ErrFuriganaMismatch
-		}
 		entry.ExampleFurigana = in.ExampleFurigana
+	}
+	if err := validate(&entry); err != nil {
+		return nil, err
 	}
 
 	created, err := s.entries.Create(ctx, entry)
@@ -142,6 +138,113 @@ func (s *Service) Create(ctx context.Context, in NewEntry) (*model.DictionaryEnt
 		return nil, fmt.Errorf("create dictionary entry: %w", err)
 	}
 	return created, nil
+}
+
+// EntryUpdate changes some fields of an entry. A field left out of the JSON (or sent as null)
+// keeps its value. A blank optional text field, an empty exampleFurigana or an empty tags list
+// clears it, as when creating.
+//
+// The quiz records results by sending attemptCount and successCount: they're the new totals,
+// not increments.
+type EntryUpdate struct {
+	JapaneseText       *string                  `json:"japaneseText"`
+	Hiragana           *string                  `json:"hiragana"`
+	EnglishTranslation *string                  `json:"englishTranslation"`
+	ExampleJapanese    *string                  `json:"exampleJapanese"`
+	ExampleFurigana    *[]model.FuriganaSegment `json:"exampleFurigana"`
+	ExampleEnglish     *string                  `json:"exampleEnglish"`
+	SourceSong         *string                  `json:"sourceSong"`
+	SourceArtist       *string                  `json:"sourceArtist"`
+	SourceLyricsLine   *string                  `json:"sourceLyricsLine"`
+	Tags               *[]string                `json:"tags"`
+	AttemptCount       *int                     `json:"attemptCount"`
+	SuccessCount       *int                     `json:"successCount"`
+}
+
+// Update applies in to the entry with this ID and returns it as stored. The result must pass
+// the same checks as a new entry, and the counts must make sense together. When attemptCount
+// goes up, lastAttemptedAt becomes now. It returns repository.ErrEntryNotFound for an unknown
+// ID, and repository.ErrEntryExists if the new Japanese and reading belong to another entry.
+func (s *Service) Update(ctx context.Context, id string, in EntryUpdate) (*model.DictionaryEntry, error) {
+	entry, err := s.entries.Get(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get dictionary entry: %w", err)
+	}
+	now := s.now().UTC()
+
+	if in.JapaneseText != nil {
+		entry.JapaneseText = strings.TrimSpace(*in.JapaneseText)
+	}
+	if in.Hiragana != nil {
+		entry.Hiragana = strings.TrimSpace(*in.Hiragana)
+	}
+	if in.EnglishTranslation != nil {
+		entry.EnglishTranslation = strings.TrimSpace(*in.EnglishTranslation)
+	}
+	setOptional(&entry.ExampleJapanese, in.ExampleJapanese)
+	setOptional(&entry.ExampleEnglish, in.ExampleEnglish)
+	setOptional(&entry.SourceSong, in.SourceSong)
+	setOptional(&entry.SourceArtist, in.SourceArtist)
+	setOptional(&entry.SourceLyricsLine, in.SourceLyricsLine)
+	if in.ExampleFurigana != nil {
+		entry.ExampleFurigana = *in.ExampleFurigana
+		if len(entry.ExampleFurigana) == 0 {
+			entry.ExampleFurigana = nil
+		}
+	}
+	if in.Tags != nil {
+		entry.Tags = cleanTags(*in.Tags)
+	}
+	if in.AttemptCount != nil {
+		if *in.AttemptCount > entry.AttemptCount {
+			entry.LastAttemptedAt = &now
+		}
+		entry.AttemptCount = *in.AttemptCount
+	}
+	if in.SuccessCount != nil {
+		entry.SuccessCount = *in.SuccessCount
+	}
+	entry.UpdatedAt = now
+
+	if err := validate(entry); err != nil {
+		return nil, err
+	}
+	if entry.AttemptCount < 0 || entry.SuccessCount < 0 || entry.SuccessCount > entry.AttemptCount {
+		return nil, ErrInvalidCounts
+	}
+
+	updated, err := s.entries.Update(ctx, *entry)
+	if err != nil {
+		return nil, fmt.Errorf("update dictionary entry: %w", err)
+	}
+	return updated, nil
+}
+
+// validate checks the rules every stored entry follows, new or edited.
+func validate(e *model.DictionaryEntry) error {
+	if e.JapaneseText == "" || e.Hiragana == "" || e.EnglishTranslation == "" {
+		return ErrMissingText
+	}
+	// The frontend shows the furigana in place of the sentence, so if they differed it would
+	// show the wrong sentence
+	if len(e.ExampleFurigana) > 0 {
+		sentence := ""
+		if e.ExampleJapanese != nil {
+			sentence = *e.ExampleJapanese
+		}
+		if spell(e.ExampleFurigana) != sentence {
+			return ErrFuriganaMismatch
+		}
+	}
+	return nil
+}
+
+// setOptional applies an optional text field of an update: nil keeps *field, and blank
+// clears it.
+func setOptional(field **string, in *string) {
+	if in != nil {
+		*field = optional(*in)
+	}
 }
 
 // optional trims s and returns nil if nothing is left.
