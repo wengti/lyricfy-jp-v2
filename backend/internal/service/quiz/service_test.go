@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
@@ -147,5 +148,92 @@ func TestSelectWords_RepositoryError(t *testing.T) {
 				t.Errorf("err = %v, want it to wrap %v", err, boom)
 			}
 		})
+	}
+}
+
+func TestRecordResults(t *testing.T) {
+	repo := &repotest.DictionaryRepository{Entries: entries(3)}
+	repo.Entries[1].AttemptCount, repo.Entries[1].SuccessCount = 4, 2
+	svc := NewService(repo)
+	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.FixedZone("JST", 9*60*60))
+	svc.now = func() time.Time { return at }
+
+	n, err := svc.RecordResults(context.Background(), []repository.QuizResult{
+		{ID: "0", Correct: true},
+		{ID: "1", Correct: false},
+		{ID: "gone", Correct: true}, // deleted during the quiz
+	})
+
+	if err != nil {
+		t.Fatalf("RecordResults: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("recorded %d, want 2", n)
+	}
+	type counts struct{ attempts, successes int }
+	want := []counts{{1, 1}, {5, 2}, {0, 0}}
+	for i, e := range repo.Entries {
+		if got := (counts{e.AttemptCount, e.SuccessCount}); got != want[i] {
+			t.Errorf("entry %s: got %+v, want %+v", e.ID, got, want[i])
+		}
+	}
+	if last := repo.Entries[0].LastAttemptedAt; last == nil || !last.Equal(at) || last.Location() != time.UTC {
+		t.Errorf("lastAttemptedAt = %v, want %v in UTC", last, at)
+	}
+	if repo.Entries[2].LastAttemptedAt != nil {
+		t.Error("an entry that wasn't quizzed got a last attempt")
+	}
+}
+
+func TestRecordResults_RejectsBadInput(t *testing.T) {
+	tooMany := make([]repository.QuizResult, MaxCount+1)
+	for i := range tooMany {
+		tooMany[i].ID = fmt.Sprint(i)
+	}
+	tests := []struct {
+		name    string
+		results []repository.QuizResult
+	}{
+		{"nil", nil},
+		{"empty", []repository.QuizResult{}},
+		{"over the max", tooMany},
+		{"empty id", []repository.QuizResult{{ID: ""}}},
+		{"repeated id", []repository.QuizResult{{ID: "0", Correct: true}, {ID: "0"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &repotest.DictionaryRepository{Entries: entries(3)}
+
+			_, err := NewService(repo).RecordResults(context.Background(), tt.results)
+
+			if !errors.Is(err, ErrInvalidResults) {
+				t.Errorf("err = %v, want %v", err, ErrInvalidResults)
+			}
+			for _, e := range repo.Entries {
+				if e.AttemptCount != 0 {
+					t.Fatalf("bad input changed entry %s", e.ID)
+				}
+			}
+		})
+	}
+}
+
+func TestRecordResults_MalformedIDIsUnknownWord(t *testing.T) {
+	repo := &repotest.DictionaryRepository{Err: repository.ErrEntryNotFound}
+
+	_, err := NewService(repo).RecordResults(context.Background(), []repository.QuizResult{{ID: "x"}})
+
+	if !errors.Is(err, ErrUnknownWord) {
+		t.Errorf("err = %v, want %v", err, ErrUnknownWord)
+	}
+}
+
+func TestRecordResults_RepositoryError(t *testing.T) {
+	boom := errors.New("connection lost")
+
+	_, err := NewService(&repotest.DictionaryRepository{Err: boom}).RecordResults(context.Background(), []repository.QuizResult{{ID: "0"}})
+
+	if !errors.Is(err, boom) {
+		t.Errorf("err = %v, want it to wrap %v", err, boom)
 	}
 }

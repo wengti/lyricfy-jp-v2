@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v5"
@@ -135,6 +136,100 @@ func TestWords_RepositoryErrorIsA500(t *testing.T) {
 	repo := &repotest.DictionaryRepository{Err: errors.New("connection lost")}
 
 	status, body := get(t, repo, "mode=random")
+
+	if status != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", status)
+	}
+	if body["error"] != http.StatusText(http.StatusInternalServerError) {
+		t.Errorf("error = %v; internals must not leak", body["error"])
+	}
+}
+
+// postResults sends POST /results with body to a handler over repo and returns the status and
+// decoded body.
+func postResults(t *testing.T, repo *repotest.DictionaryRepository, body string) (int, map[string]any) {
+	t.Helper()
+	e := echo.New()
+	e.HTTPErrorHandler = response.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	e.POST("/results", NewHandler(quizservice.NewService(repo)).Results)
+
+	req := httptest.NewRequest(http.MethodPost, "/results", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	var decoded map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("response is not JSON: %q", rec.Body.String())
+	}
+	return rec.Code, decoded
+}
+
+func TestResults_RecordsEachWord(t *testing.T) {
+	repo := newRepo(3)
+
+	status, body := postResults(t, repo, `{"results": [{"id": "a", "correct": true}, {"id": "b", "correct": false}]}`)
+
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %v", status, body)
+	}
+	if got := body["data"].(map[string]any)["recorded"]; got != float64(2) {
+		t.Errorf("recorded = %v, want 2", got)
+	}
+	a, b, c := repo.Entries[0], repo.Entries[1], repo.Entries[2]
+	if a.AttemptCount != 1 || a.SuccessCount != 1 {
+		t.Errorf("a: %d/%d, want 1/1", a.SuccessCount, a.AttemptCount)
+	}
+	if b.AttemptCount != 1 || b.SuccessCount != 0 {
+		t.Errorf("b: %d/%d, want 0/1", b.SuccessCount, b.AttemptCount)
+	}
+	if c.AttemptCount != 0 {
+		t.Errorf("c was not in the quiz but has %d attempts", c.AttemptCount)
+	}
+}
+
+func TestResults_BadRequests(t *testing.T) {
+	tests := []struct {
+		name, body, wantError string
+	}{
+		{"not JSON", `nope`, "invalid request body"},
+		{"no results", `{}`, quizservice.ErrInvalidResults.Error()},
+		{"empty results", `{"results": []}`, quizservice.ErrInvalidResults.Error()},
+		{"repeated id", `{"results": [{"id": "a"}, {"id": "a"}]}`, quizservice.ErrInvalidResults.Error()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newRepo(3)
+
+			status, body := postResults(t, repo, tt.body)
+
+			if status != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400", status)
+			}
+			if body["error"] != tt.wantError {
+				t.Errorf("error = %v, want %q", body["error"], tt.wantError)
+			}
+			if repo.Entries[0].AttemptCount != 0 {
+				t.Error("a bad request changed the counts")
+			}
+		})
+	}
+}
+
+func TestResults_MalformedIDIsA400(t *testing.T) {
+	repo := &repotest.DictionaryRepository{Err: repository.ErrEntryNotFound}
+
+	status, body := postResults(t, repo, `{"results": [{"id": "not-a-uuid", "correct": true}]}`)
+
+	if status != http.StatusBadRequest || body["error"] != quizservice.ErrUnknownWord.Error() {
+		t.Errorf("got %d %v, want 400 %q", status, body, quizservice.ErrUnknownWord)
+	}
+}
+
+func TestResults_RepositoryErrorIsA500(t *testing.T) {
+	repo := &repotest.DictionaryRepository{Err: errors.New("connection lost")}
+
+	status, body := postResults(t, repo, `{"results": [{"id": "a", "correct": true}]}`)
 
 	if status != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", status)

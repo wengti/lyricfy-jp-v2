@@ -32,9 +32,13 @@ describe("Navbar", () => {
 			expect(screen.getByRole("link", { name: "Dictionary" })).toHaveAttribute("aria-current", "page");
 		});
 
-		it("doesn't mark Dictionary as current on other pages", () => {
-			vi.mocked(usePathname).mockReturnValueOnce("/flashcards");
+		it("links the Quiz item to /quiz and marks it current while on it", () => {
+			vi.mocked(usePathname).mockReturnValueOnce("/quiz");
 			renderNavbar();
+
+			const quiz = screen.getByRole("link", { name: "Quiz" });
+			expect(quiz).toHaveAttribute("href", "/quiz");
+			expect(quiz).toHaveAttribute("aria-current", "page");
 			expect(screen.getByRole("link", { name: "Dictionary" })).not.toHaveAttribute("aria-current");
 		});
 	});

@@ -65,6 +65,7 @@ func registerQuiz(g groups, db *pgxpool.Pool) {
 	h := quizhandler.NewHandler(quizservice.NewService(repository.NewPostgresDictionaryRepository(db)))
 
 	g.protected.GET("/quiz/words", h.Words)
+	g.protected.POST("/quiz/results", h.Results)
 }
 
 // registerAuth mounts /api/auth/*. The auth service is passed in because it's shared.

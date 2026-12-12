@@ -49,7 +49,7 @@ The v1 column shows what exists in v1 and is due to be migrated.
 | **Dictionary** | Add a new entry | ✅ | Manual add with AI enrichment |
 | | Search | ✅ | |
 | | Browse | ✅ | Sort by success rate or date, filter by tag |
-| **Quiz** | Flashcards | ✅ | JP → EN and EN → JP; study sets (newest, random, weakest, custom); 3D flip; session summary |
+| **Quiz** | Flashcards | ✅ | English → Japanese only; random or latest N words (default 30), no hand-picking; 3D flip; session summary, then a retry of the missed words until none are left. Scores are saved for every finished round, retries included, and never for a quit one |
 | | AI quiz | ❌ | To be designed |
 
 ---

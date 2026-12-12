@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, LogOut, Moon, Sun } from "lucide-react";
+import { BookOpen, Layers, LogOut, Moon, Sun } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { logout } from "@/app/actions/auth";
 import { Wordmark } from "./Logo";
 
-// More links (Lyrics, Browse, Flashcards) come back as their features are migrated
-const NAV_LINKS = [{ href: "/dictionary", label: "Dictionary", icon: BookOpen }];
+// More links (Lyrics, Browse) come back as their features are migrated
+const NAV_LINKS = [
+	{ href: "/dictionary", label: "Dictionary", icon: BookOpen },
+	{ href: "/quiz", label: "Quiz", icon: Layers },
+];
 
 const ICON_BUTTON_CLASS =
 	"rounded-md px-1.5 py-2 text-gray-500 transition-colors hover:bg-gray-100 sm:p-2 dark:text-gray-400 dark:hover:bg-gray-800";

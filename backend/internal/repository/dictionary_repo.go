@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -90,6 +91,18 @@ type DictionaryRepository interface {
 	// as stored. It returns ErrEntryNotFound if there's no such entry, and ErrEntryExists if
 	// another entry already has e's Japanese and reading.
 	Update(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
+	// RecordResults adds one quiz attempt to each result's entry, and a success if it was
+	// correct, and sets its last attempt to at. Every result is recorded or none is. An ID
+	// that isn't a UUID fails the whole call with ErrEntryNotFound; a well-formed ID with no
+	// entry (deleted during the quiz) is skipped. It returns how many entries it updated.
+	// Each ID must appear at most once.
+	RecordResults(ctx context.Context, results []QuizResult, at time.Time) (int, error)
+}
+
+// QuizResult is the answer to one word of a finished quiz.
+type QuizResult struct {
+	ID      string `json:"id"`
+	Correct bool   `json:"correct"`
 }
 
 // PostgresDictionaryRepository stores entries in the dictionary_entries table.
@@ -239,6 +252,32 @@ func (r *PostgresDictionaryRepository) Update(ctx context.Context, e model.Dicti
 		return nil, fmt.Errorf("update dictionary entry: %w", err)
 	}
 	return &updated, nil
+}
+
+func (r *PostgresDictionaryRepository) RecordResults(ctx context.Context, results []QuizResult, at time.Time) (int, error) {
+	ids := make([]string, len(results))
+	correct := make([]bool, len(results))
+	for i, res := range results {
+		ids[i], correct[i] = res.ID, res.Correct
+	}
+	// One statement, so it's atomic on its own. The IDs go in as text and are cast here, so a
+	// malformed one is a Postgres error rather than a client-side encoding error. updated_at is
+	// left alone: a quiz result isn't an edit of the word.
+	tag, err := r.db.Exec(ctx, `
+		UPDATE dictionary_entries AS d SET
+			attempt_count = d.attempt_count + 1,
+			success_count = d.success_count + CASE WHEN r.correct THEN 1 ELSE 0 END,
+			last_attempted_at = $3
+		FROM unnest($1::text[], $2::boolean[]) AS r(id, correct)
+		WHERE d.id = r.id::uuid`,
+		ids, correct, at)
+	if isPgError(err, pgInvalidText) {
+		return 0, ErrEntryNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("record quiz results: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // isPgError reports whether err is a Postgres error with this code.

@@ -557,3 +557,71 @@ func TestPostgresDictionaryRepository_Update_Errors(t *testing.T) {
 		t.Error("successCount > attemptCount was stored")
 	}
 }
+
+func TestPostgresDictionaryRepository_RecordResults(t *testing.T) {
+	repo, db := seed(t,
+		word{japanese: "雨", hiragana: "あめ", english: "rain", attempts: 4, successes: 3},
+		word{japanese: "空", hiragana: "そら", english: "sky"},
+		word{japanese: "海", hiragana: "うみ", english: "sea", attempts: 2, successes: 1},
+	)
+	rain, sky, sea := idOf(t, db, "雨"), idOf(t, db, "空"), idOf(t, db, "海")
+	before, err := repo.Get(context.Background(), rain)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	at := testNow.Add(time.Hour)
+
+	n, err := repo.RecordResults(context.Background(), []repository.QuizResult{
+		{ID: rain, Correct: false},
+		{ID: sky, Correct: true},
+		{ID: "f2add063-2eb7-4062-b5ba-7f07b57f140c", Correct: true}, // no such entry: skipped
+	}, at)
+
+	if err != nil {
+		t.Fatalf("RecordResults: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("updated %d entries, want 2", n)
+	}
+	tests := []struct {
+		id                  string
+		attempts, successes int
+		quizzed             bool
+	}{
+		{rain, 5, 3, true},
+		{sky, 1, 1, true},
+		{sea, 2, 1, false}, // not in the quiz
+	}
+	for _, tt := range tests {
+		got, err := repo.Get(context.Background(), tt.id)
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		if got.AttemptCount != tt.attempts || got.SuccessCount != tt.successes {
+			t.Errorf("%s: %d/%d, want %d/%d", got.JapaneseText, got.SuccessCount, got.AttemptCount, tt.successes, tt.attempts)
+		}
+		if quizzed := got.LastAttemptedAt != nil && got.LastAttemptedAt.Equal(at); quizzed != tt.quizzed {
+			t.Errorf("%s: lastAttemptedAt = %v, quizzed = %v, want %v", got.JapaneseText, got.LastAttemptedAt, quizzed, tt.quizzed)
+		}
+	}
+	if after, _ := repo.Get(context.Background(), rain); !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Errorf("updatedAt changed from %v to %v; a quiz result isn't an edit", before.UpdatedAt, after.UpdatedAt)
+	}
+}
+
+func TestPostgresDictionaryRepository_RecordResults_MalformedIDSavesNothing(t *testing.T) {
+	repo, db := seed(t, word{japanese: "雨", hiragana: "あめ", english: "rain"})
+	rain := idOf(t, db, "雨")
+
+	_, err := repo.RecordResults(context.Background(), []repository.QuizResult{
+		{ID: rain, Correct: true},
+		{ID: "not-a-uuid", Correct: true},
+	}, testNow)
+
+	if !errors.Is(err, repository.ErrEntryNotFound) {
+		t.Errorf("err = %v, want %v", err, repository.ErrEntryNotFound)
+	}
+	if got, _ := repo.Get(context.Background(), rain); got.AttemptCount != 0 {
+		t.Errorf("attempts = %d; a failed call must save nothing", got.AttemptCount)
+	}
+}
