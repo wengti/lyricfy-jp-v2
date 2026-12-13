@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { DictionaryEntryCard, DictionaryEntryRow, ScoreBadge } from "./DictionaryEntry";
 import type { DictionaryEntry } from "@/lib/dictionary/types";
 import { makeEntry } from "@/lib/test-utils/dictionary";
+
+// The edit and delete buttons are tested in EntryActions.test.tsx
+vi.mock("@/app/actions/dictionary", () => ({}));
 
 const full = makeEntry({
 	exampleJapanese: "雨が降る。",

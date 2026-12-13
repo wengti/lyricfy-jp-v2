@@ -106,6 +106,22 @@ func (r *DictionaryRepository) Update(_ context.Context, e model.DictionaryEntry
 	return nil, repository.ErrEntryNotFound
 }
 
+// Delete removes the entry with this ID.
+func (r *DictionaryRepository) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return r.Err
+	}
+	for i, e := range r.Entries {
+		if e.ID == id {
+			r.Entries = append(r.Entries[:i:i], r.Entries[i+1:]...)
+			return nil
+		}
+	}
+	return repository.ErrEntryNotFound
+}
+
 // RecordResults updates the counts of the entries the results name, skipping unknown IDs, as
 // the real one does. It doesn't check IDs are UUIDs.
 func (r *DictionaryRepository) RecordResults(_ context.Context, results []repository.QuizResult, at time.Time) (int, error) {

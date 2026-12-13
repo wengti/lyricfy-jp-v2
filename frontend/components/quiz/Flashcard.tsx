@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle, XCircle } from "lucide-react";
-import { ExampleSentence } from "@/components/dictionary/DictionaryEntry";
+import ExampleSentence from "@/components/dictionary/ExampleSentence";
 import type { DictionaryEntry } from "@/lib/dictionary/types";
 
 interface Props {

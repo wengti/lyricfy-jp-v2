@@ -112,6 +112,19 @@ func (h *Handler) Update(c *echo.Context) error {
 	return response.OK(c, entry)
 }
 
+// Delete handles DELETE /api/dictionary/:id: it removes the entry and responds 204 with no body.
+// An unknown ID is a 404.
+func (h *Handler) Delete(c *echo.Context) error {
+	err := h.svc.Delete(c.Request().Context(), c.Param("id"))
+	switch {
+	case errors.Is(err, repository.ErrEntryNotFound):
+		return echo.NewHTTPError(http.StatusNotFound, repository.ErrEntryNotFound.Error())
+	case err != nil:
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
 // Autofill handles POST /api/dictionary/autofill: it suggests the details of the word in the JSON
 // body, {"japaneseText": "..."}, and responds with them (see dictservice.Suggestion). Nothing is
 // saved. Text that isn't Japanese is a 400, and a word the AI doesn't recognise a 422. It's a 503

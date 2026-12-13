@@ -91,6 +91,9 @@ type DictionaryRepository interface {
 	// as stored. It returns ErrEntryNotFound if there's no such entry, and ErrEntryExists if
 	// another entry already has e's Japanese and reading.
 	Update(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
+	// Delete removes the entry with this ID, quiz results and all. It returns ErrEntryNotFound
+	// if there's no such entry.
+	Delete(ctx context.Context, id string) error
 	// RecordResults adds one quiz attempt to each result's entry, and a success if it was
 	// correct, and sets its last attempt to at. Every result is recorded or none is. An ID
 	// that isn't a UUID fails the whole call with ErrEntryNotFound; a well-formed ID with no
@@ -252,6 +255,20 @@ func (r *PostgresDictionaryRepository) Update(ctx context.Context, e model.Dicti
 		return nil, fmt.Errorf("update dictionary entry: %w", err)
 	}
 	return &updated, nil
+}
+
+func (r *PostgresDictionaryRepository) Delete(ctx context.Context, id string) error {
+	tag, err := r.db.Exec(ctx, `DELETE FROM dictionary_entries WHERE id = $1`, id)
+	if isPgError(err, pgInvalidText) {
+		return ErrEntryNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("delete dictionary entry: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrEntryNotFound
+	}
+	return nil
 }
 
 func (r *PostgresDictionaryRepository) RecordResults(ctx context.Context, results []QuizResult, at time.Time) (int, error) {

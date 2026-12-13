@@ -72,6 +72,12 @@ func patch(t *testing.T, h *Handler, id, body string) (int, map[string]any) {
 	return send(t, h, req)
 }
 
+// del sends DELETE /id to h and returns the status and decoded JSON body (nil if there's none).
+func del(t *testing.T, h *Handler, id string) (int, map[string]any) {
+	t.Helper()
+	return send(t, h, httptest.NewRequest(http.MethodDelete, "/"+id, nil))
+}
+
 func send(t *testing.T, h *Handler, req *http.Request) (int, map[string]any) {
 	t.Helper()
 	e := echo.New()
@@ -80,11 +86,15 @@ func send(t *testing.T, h *Handler, req *http.Request) (int, map[string]any) {
 	e.POST("/", h.Create)
 	e.POST("/autofill", h.Autofill)
 	e.PATCH("/:id", h.Update)
+	e.DELETE("/:id", h.Delete)
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
 
 	var decoded map[string]any
+	if rec.Body.Len() == 0 {
+		return rec.Code, nil
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
 		t.Fatalf("response is not JSON: %q", rec.Body.String())
 	}
@@ -456,6 +466,44 @@ func TestUpdate_DatabaseErrorIsHidden(t *testing.T) {
 	repo.Err = errors.New("connection refused to db.internal")
 
 	status, body := patch(t, h, "1", `{"attemptCount": 1}`)
+
+	if status != http.StatusInternalServerError || body["error"] != "Internal Server Error" {
+		t.Fatalf("got %d %v, want a generic 500", status, body)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	sky := model.DictionaryEntry{ID: "2", JapaneseText: "空", Hiragana: "そら", EnglishTranslation: "sky"}
+	h, repo := newHandler(rain(), sky)
+
+	status, body := del(t, h, "1")
+
+	if status != http.StatusNoContent || body != nil {
+		t.Fatalf("got %d %v, want a 204 with no body", status, body)
+	}
+	if len(repo.Entries) != 1 || repo.Entries[0].ID != "2" {
+		t.Errorf("repository holds %+v, want only the other entry", repo.Entries)
+	}
+}
+
+func TestDelete_NotFound(t *testing.T) {
+	h, repo := newHandler(rain())
+
+	status, body := del(t, h, "2")
+
+	if status != http.StatusNotFound || body["error"] != "dictionary entry not found" {
+		t.Fatalf("got %d %v, want a 404", status, body)
+	}
+	if len(repo.Entries) != 1 {
+		t.Errorf("repository holds %+v", repo.Entries)
+	}
+}
+
+func TestDelete_DatabaseErrorIsHidden(t *testing.T) {
+	h, repo := newHandler(rain())
+	repo.Err = errors.New("connection refused to db.internal")
+
+	status, body := del(t, h, "1")
 
 	if status != http.StatusInternalServerError || body["error"] != "Internal Server Error" {
 		t.Fatalf("got %d %v, want a generic 500", status, body)

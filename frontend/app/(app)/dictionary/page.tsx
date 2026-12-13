@@ -55,6 +55,9 @@ export default async function DictionaryPage({
 									<th className="px-4 py-3">Example</th>
 									<th className="px-4 py-3">Score</th>
 									<th className="w-40 px-4 py-3">Source / Tags</th>
+									<th className="w-0 px-2 py-3">
+										<span className="sr-only">Actions</span>
+									</th>
 								</tr>
 							</thead>
 							<tbody>

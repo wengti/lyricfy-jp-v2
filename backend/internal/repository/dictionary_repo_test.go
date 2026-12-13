@@ -625,3 +625,29 @@ func TestPostgresDictionaryRepository_RecordResults_MalformedIDSavesNothing(t *t
 		t.Errorf("attempts = %d; a failed call must save nothing", got.AttemptCount)
 	}
 }
+
+func TestPostgresDictionaryRepository_Delete(t *testing.T) {
+	repo, db := seed(t,
+		word{japanese: "雨", hiragana: "あめ", english: "rain"},
+		word{japanese: "空", hiragana: "そら", english: "sky"},
+	)
+	ctx := context.Background()
+	id := idOf(t, db, "雨")
+
+	if err := repo.Delete(ctx, id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := repo.Get(ctx, id); !errors.Is(err, repository.ErrEntryNotFound) {
+		t.Errorf("after Delete, Get: err = %v, want %v", err, repository.ErrEntryNotFound)
+	}
+	// The other entry is still there
+	if got, _ := list(t, repo, repository.DictionaryListParams{Sort: repository.DefaultDictionarySort, Limit: 10}); !reflect.DeepEqual(got, []string{"空"}) {
+		t.Errorf("left %v, want [空]", got)
+	}
+
+	for _, missing := range []string{id, "f2add063-2eb7-4062-b5ba-7f07b57f140c", "not-a-uuid", ""} {
+		if err := repo.Delete(ctx, missing); !errors.Is(err, repository.ErrEntryNotFound) {
+			t.Errorf("Delete(%q): err = %v, want %v", missing, err, repository.ErrEntryNotFound)
+		}
+	}
+}

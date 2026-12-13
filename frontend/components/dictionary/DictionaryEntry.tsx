@@ -1,28 +1,9 @@
-import type { DictionaryEntry, FuriganaSegment } from "@/lib/dictionary/types";
+import type { DictionaryEntry } from "@/lib/dictionary/types";
+import EntryActions from "./EntryActions";
+import ExampleSentence from "./ExampleSentence";
 
 // One dictionary entry, as a table row on desktop and as a card on mobile. The page renders
 // both and hides one with CSS, as v1 did.
-
-/** The example sentence, with readings above the kanji when there are any. */
-export function ExampleSentence({ text, furigana }: { text: string; furigana: FuriganaSegment[] | null }) {
-	if (!furigana || furigana.length === 0) return <>{text}</>;
-	return (
-		<>
-			{furigana.map((segment, i) =>
-				segment.reading ? (
-					<ruby key={i}>
-						{segment.original}
-						<rp>(</rp>
-						<rt className="text-xs font-normal">{segment.reading}</rt>
-						<rp>)</rp>
-					</ruby>
-				) : (
-					<span key={i}>{segment.original}</span>
-				),
-			)}
-		</>
-	);
-}
 
 /** Quiz success rate and attempt count; nothing until the word has been quizzed. */
 export function ScoreBadge({ attempts, successes }: { attempts: number; successes: number }) {
@@ -93,6 +74,9 @@ export function DictionaryEntryRow({ entry }: { entry: DictionaryEntry }) {
 					</div>
 				)}
 			</td>
+			<td className="px-2 py-3 align-top">
+				<EntryActions entry={entry} />
+			</td>
 		</tr>
 	);
 }
@@ -102,10 +86,15 @@ export function DictionaryEntryCard({ entry }: { entry: DictionaryEntry }) {
 	const from = source(entry);
 	return (
 		<li className="px-4 py-3">
-			<div className="flex flex-wrap items-baseline gap-x-2">
-				<span className="font-medium text-gray-900 dark:text-gray-100">{entry.japaneseText}</span>
-				<span className="text-sm text-gray-500 dark:text-gray-400">{entry.hiragana}</span>
-				<ScoreBadge attempts={entry.attemptCount} successes={entry.successCount} />
+			<div className="flex items-start gap-2">
+				<div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+					<span className="font-medium text-gray-900 dark:text-gray-100">{entry.japaneseText}</span>
+					<span className="text-sm text-gray-500 dark:text-gray-400">{entry.hiragana}</span>
+					<ScoreBadge attempts={entry.attemptCount} successes={entry.successCount} />
+				</div>
+				<div className="-mt-1 -mr-1.5">
+					<EntryActions entry={entry} />
+				</div>
 			</div>
 
 			<div className="mt-1 text-sm text-gray-700 dark:text-gray-300">{entry.englishTranslation}</div>
