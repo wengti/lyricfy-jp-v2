@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
-import AddWordModal from "./AddWordModal";
+import WordModal from "./WordModal";
 import { pageHref } from "./Pagination";
 
 /** Opens the modal for adding a word to the dictionary. */
@@ -28,7 +28,7 @@ export default function AddWordButton() {
 				Add word
 			</button>
 			{/* Mounted only while open, so it starts blank each time */}
-			{open && <AddWordModal onClose={() => setOpen(false)} onSaved={handleSaved} />}
+			{open && <WordModal onClose={() => setOpen(false)} onSaved={handleSaved} />}
 		</>
 	);
 }

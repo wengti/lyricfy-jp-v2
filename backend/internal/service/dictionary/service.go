@@ -1,5 +1,5 @@
 // Package dictionary holds the business logic for the vocabulary list: listing it a page at a
-// time, sorted and filtered, adding to it and editing it.
+// time, sorted and filtered, adding to it, editing it and deleting from it.
 package dictionary
 
 import (
@@ -218,6 +218,14 @@ func (s *Service) Update(ctx context.Context, id string, in EntryUpdate) (*model
 		return nil, fmt.Errorf("update dictionary entry: %w", err)
 	}
 	return updated, nil
+}
+
+// Delete removes the entry with this ID. It returns repository.ErrEntryNotFound for an unknown ID.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	if err := s.entries.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete dictionary entry: %w", err)
+	}
+	return nil
 }
 
 // validate checks the rules every stored entry follows, new or edited.

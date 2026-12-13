@@ -393,3 +393,24 @@ func TestUpdate_RepositoryErrors(t *testing.T) {
 		t.Errorf("err = %v, want it to wrap %v", err, dbErr)
 	}
 }
+
+func TestDelete(t *testing.T) {
+	other := model.DictionaryEntry{ID: "2", JapaneseText: "空", Hiragana: "そら", EnglishTranslation: "sky"}
+	svc, repo, _ := updateService(stored(), other)
+
+	if err := svc.Delete(context.Background(), "1"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if len(repo.Entries) != 1 || repo.Entries[0].ID != "2" {
+		t.Errorf("repository holds %+v, want only the other entry", repo.Entries)
+	}
+	if err := svc.Delete(context.Background(), "1"); !errors.Is(err, repository.ErrEntryNotFound) {
+		t.Errorf("deleting again: err = %v, want %v", err, repository.ErrEntryNotFound)
+	}
+
+	dbErr := errors.New("connection refused")
+	svc = NewService(&repotest.DictionaryRepository{Err: dbErr})
+	if err := svc.Delete(context.Background(), "1"); !errors.Is(err, dbErr) {
+		t.Errorf("err = %v, want it to wrap %v", err, dbErr)
+	}
+}
