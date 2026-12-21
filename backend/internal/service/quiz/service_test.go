@@ -50,7 +50,7 @@ func TestSelectWords_Newest(t *testing.T) {
 }
 
 func TestSelectWords_Random(t *testing.T) {
-	repo := &repotest.DictionaryRepository{Entries: entries(30)}
+	repo := &repotest.DictionaryRepository{Entries: entries(RandomSkipNewest + 30)}
 
 	got, err := NewService(repo).SelectWords(context.Background(), ModeRandom, 7)
 
@@ -60,8 +60,9 @@ func TestSelectWords_Random(t *testing.T) {
 	if len(got) != 7 {
 		t.Errorf("got %d words, want 7", len(got))
 	}
-	if calls := repo.RandomCalls(); !slices.Equal(calls, []int{7}) {
-		t.Errorf("repository Random calls = %v, want [7]", calls)
+	want := []repotest.RandomCall{{Limit: 7, SkipNewest: RandomSkipNewest}}
+	if calls := repo.RandomCalls(); !slices.Equal(calls, want) {
+		t.Errorf("repository Random calls = %+v, want %+v", calls, want)
 	}
 	if calls := repo.Calls(); len(calls) != 0 {
 		t.Errorf("List was called: %v", calls)
@@ -71,7 +72,11 @@ func TestSelectWords_Random(t *testing.T) {
 func TestSelectWords_FewerWordsThanCount(t *testing.T) {
 	for _, mode := range []Mode{ModeNewest, ModeRandom} {
 		t.Run(string(mode), func(t *testing.T) {
-			svc := NewService(&repotest.DictionaryRepository{Entries: entries(3)})
+			n := 3
+			if mode == ModeRandom {
+				n += RandomSkipNewest // the newest are never picked
+			}
+			svc := NewService(&repotest.DictionaryRepository{Entries: entries(n)})
 
 			got, err := svc.SelectWords(context.Background(), mode, 20)
 

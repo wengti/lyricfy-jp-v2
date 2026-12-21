@@ -83,15 +83,16 @@ func TestWords_Newest(t *testing.T) {
 }
 
 func TestWords_Random(t *testing.T) {
-	repo := newRepo(30)
+	repo := newRepo(quizservice.RandomSkipNewest + 20)
 
 	status, body := get(t, repo, "mode=random&count=12")
 
 	if status != http.StatusOK {
 		t.Fatalf("status = %d, body = %v", status, body)
 	}
-	if calls := repo.RandomCalls(); !slices.Equal(calls, []int{12}) {
-		t.Errorf("repository Random calls = %v, want [12]", calls)
+	want := []repotest.RandomCall{{Limit: 12, SkipNewest: quizservice.RandomSkipNewest}}
+	if calls := repo.RandomCalls(); !slices.Equal(calls, want) {
+		t.Errorf("repository Random calls = %+v, want %+v", calls, want)
 	}
 	if words := body["data"].([]any); len(words) != 12 {
 		t.Errorf("got %d words, want 12", len(words))

@@ -386,7 +386,7 @@ func TestPostgresDictionaryRepository_Random(t *testing.T) {
 	repo, _ := seed(t, words...)
 
 	t.Run("returns limit distinct entries", func(t *testing.T) {
-		entries, err := repo.Random(context.Background(), 4)
+		entries, err := repo.Random(context.Background(), 4, 0)
 		if err != nil {
 			t.Fatalf("Random: %v", err)
 		}
@@ -403,7 +403,7 @@ func TestPostgresDictionaryRepository_Random(t *testing.T) {
 	})
 
 	t.Run("a limit past the dictionary's size returns every entry", func(t *testing.T) {
-		entries, err := repo.Random(context.Background(), 50)
+		entries, err := repo.Random(context.Background(), 50, 0)
 		if err != nil {
 			t.Fatalf("Random: %v", err)
 		}
@@ -414,9 +414,9 @@ func TestPostgresDictionaryRepository_Random(t *testing.T) {
 
 	t.Run("the order varies", func(t *testing.T) {
 		// Ten entries in the same order twenty times running is a 1 in 10!^19 chance
-		first, _ := repo.Random(context.Background(), 10)
+		first, _ := repo.Random(context.Background(), 10, 0)
 		for range 20 {
-			next, err := repo.Random(context.Background(), 10)
+			next, err := repo.Random(context.Background(), 10, 0)
 			if err != nil {
 				t.Fatalf("Random: %v", err)
 			}
@@ -428,10 +428,45 @@ func TestPostgresDictionaryRepository_Random(t *testing.T) {
 	})
 }
 
+func TestPostgresDictionaryRepository_Random_SkipsNewest(t *testing.T) {
+	var words []word
+	for i := range 10 {
+		words = append(words, word{japanese: string(rune('A' + i)), hiragana: "あ", english: "x"})
+	}
+	repo, _ := seed(t, words...) // A is the oldest, J the newest
+
+	t.Run("never returns the newest", func(t *testing.T) {
+		for range 20 {
+			entries, err := repo.Random(context.Background(), 10, 4)
+			if err != nil {
+				t.Fatalf("Random: %v", err)
+			}
+			got := make([]string, len(entries))
+			for i, e := range entries {
+				got[i] = e.JapaneseText
+			}
+			slices.Sort(got)
+			if want := []string{"A", "B", "C", "D", "E", "F"}; !slices.Equal(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		}
+	})
+
+	t.Run("skipping the whole dictionary returns nothing", func(t *testing.T) {
+		entries, err := repo.Random(context.Background(), 5, 10)
+		if err != nil {
+			t.Fatalf("Random: %v", err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("got %d entries, want none", len(entries))
+		}
+	})
+}
+
 func TestPostgresDictionaryRepository_Random_EmptyDictionary(t *testing.T) {
 	repo, _ := seed(t)
 
-	entries, err := repo.Random(context.Background(), 5)
+	entries, err := repo.Random(context.Background(), 5, 0)
 	if err != nil {
 		t.Fatalf("Random: %v", err)
 	}

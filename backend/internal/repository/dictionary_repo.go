@@ -82,9 +82,10 @@ type DictionaryRepository interface {
 	// quiz results start at zero, so those fields of e are ignored. If an entry already has
 	// the same Japanese and reading, it stores nothing and returns ErrEntryExists.
 	Create(ctx context.Context, e model.DictionaryEntry) (*model.DictionaryEntry, error)
-	// Random returns up to limit entries picked at random, in random order. Each entry appears
-	// at most once, so a dictionary smaller than limit comes back whole.
-	Random(ctx context.Context, limit int) ([]model.DictionaryEntry, error)
+	// Random returns up to limit entries picked at random, in random order, leaving out the
+	// skipNewest most recently added. Each entry appears at most once, so when fewer than limit
+	// entries are left they all come back.
+	Random(ctx context.Context, limit, skipNewest int) ([]model.DictionaryEntry, error)
 	// Get returns the entry with this ID, or ErrEntryNotFound.
 	Get(ctx context.Context, id string) (*model.DictionaryEntry, error)
 	// Update overwrites every field of the entry with e's ID, except CreatedAt, and returns it
@@ -197,13 +198,18 @@ func (r *PostgresDictionaryRepository) Create(ctx context.Context, e model.Dicti
 	return &created, nil
 }
 
-func (r *PostgresDictionaryRepository) Random(ctx context.Context, limit int) ([]model.DictionaryEntry, error) {
-	// Sorting the whole table is fine at a personal vocabulary's size
+func (r *PostgresDictionaryRepository) Random(ctx context.Context, limit, skipNewest int) ([]model.DictionaryEntry, error) {
+	// Sorting the whole table is fine at a personal vocabulary's size. The newest are skipped
+	// in the same order the newest sort lists them.
 	rows, err := r.db.Query(ctx, `
-		SELECT `+dictionaryColumns+`
-		FROM dictionary_entries
+		SELECT * FROM (
+			SELECT `+dictionaryColumns+`
+			FROM dictionary_entries
+			ORDER BY `+orderBy[SortNewest]+`
+			OFFSET $2
+		) AS older
 		ORDER BY random()
-		LIMIT $1`, limit)
+		LIMIT $1`, limit, skipNewest)
 	if err != nil {
 		return nil, fmt.Errorf("select random dictionary entries: %w", err)
 	}
