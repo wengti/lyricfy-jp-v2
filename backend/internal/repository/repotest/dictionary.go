@@ -13,9 +13,9 @@ import (
 // DictionaryRepository is an in-memory repository.DictionaryRepository for testing the layers
 // above it. It pages through Entries in the order given but doesn't sort, search or filter by
 // tag: that's SQL, tested against a real database in the repository package. Random isn't
-// random either: it returns the first entries, so tests are repeatable. Calls records what each
-// List was asked for and RandomCalls each Random limit, so tests can check what reached the
-// repository.
+// random either: it skips the first skipNewest entries (Entries are taken to be newest first)
+// and returns the next ones, so tests are repeatable. Calls records what each List was asked for
+// and RandomCalls each Random call, so tests can check what reached the repository.
 type DictionaryRepository struct {
 	// Err, when set, is returned by every method, to test what happens when the database fails
 	Err     error
@@ -23,7 +23,12 @@ type DictionaryRepository struct {
 
 	mu          sync.Mutex
 	calls       []repository.DictionaryListParams
-	randomCalls []int
+	randomCalls []RandomCall
+}
+
+// RandomCall is what one Random call was asked for.
+type RandomCall struct {
+	Limit, SkipNewest int
 }
 
 var _ repository.DictionaryRepository = (*DictionaryRepository)(nil)
@@ -57,15 +62,17 @@ func (r *DictionaryRepository) Create(_ context.Context, e model.DictionaryEntry
 	return &e, nil
 }
 
-// Random returns the first limit entries, in order.
-func (r *DictionaryRepository) Random(_ context.Context, limit int) ([]model.DictionaryEntry, error) {
+// Random skips the first skipNewest entries and returns the next limit, in order.
+func (r *DictionaryRepository) Random(_ context.Context, limit, skipNewest int) ([]model.DictionaryEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.randomCalls = append(r.randomCalls, limit)
+	r.randomCalls = append(r.randomCalls, RandomCall{Limit: limit, SkipNewest: skipNewest})
 	if r.Err != nil {
 		return nil, r.Err
 	}
-	return r.Entries[:min(limit, len(r.Entries))], nil
+	start := min(skipNewest, len(r.Entries))
+	end := min(start+limit, len(r.Entries))
+	return r.Entries[start:end], nil
 }
 
 // Get returns a copy of the entry with this ID.
@@ -147,11 +154,11 @@ func (r *DictionaryRepository) RecordResults(_ context.Context, results []reposi
 	return updated, nil
 }
 
-// RandomCalls returns the limit of every Random call so far.
-func (r *DictionaryRepository) RandomCalls() []int {
+// RandomCalls returns what every Random call so far was asked for.
+func (r *DictionaryRepository) RandomCalls() []RandomCall {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]int(nil), r.randomCalls...)
+	return append([]RandomCall(nil), r.randomCalls...)
 }
 
 // Calls returns the parameters of every List call so far.

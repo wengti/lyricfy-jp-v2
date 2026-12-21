@@ -18,7 +18,8 @@ type Mode string
 const (
 	// ModeNewest picks the most recently added words, newest first
 	ModeNewest Mode = "newest"
-	// ModeRandom picks words at random from the whole dictionary, in random order
+	// ModeRandom picks words at random, in random order, from all but the RandomSkipNewest
+	// most recently added words
 	ModeRandom Mode = "random"
 )
 
@@ -27,6 +28,9 @@ const (
 	DefaultCount = 30
 	// MaxCount bounds one quiz
 	MaxCount = 100
+	// RandomSkipNewest is how many of the most recently added words a random quiz leaves out,
+	// so it practises older words rather than the ones a newest quiz already covers
+	RandomSkipNewest = 30
 )
 
 var (
@@ -45,8 +49,8 @@ func NewService(entries repository.DictionaryRepository) *Service {
 	return &Service{entries: entries, now: time.Now}
 }
 
-// SelectWords picks up to count words for a quiz, the way mode says. A dictionary with fewer
-// words than count is not an error: every word comes back. It never returns nil.
+// SelectWords picks up to count words for a quiz, the way mode says. Fewer words to pick from
+// than count is not an error: every one comes back. It never returns nil.
 func (s *Service) SelectWords(ctx context.Context, mode Mode, count int) ([]model.DictionaryEntry, error) {
 	if count < 1 || count > MaxCount {
 		return nil, ErrInvalidCount
@@ -63,7 +67,7 @@ func (s *Service) SelectWords(ctx context.Context, mode Mode, count int) ([]mode
 			Limit: count,
 		})
 	case ModeRandom:
-		words, err = s.entries.Random(ctx, count)
+		words, err = s.entries.Random(ctx, count, RandomSkipNewest)
 	default:
 		return nil, ErrInvalidMode
 	}

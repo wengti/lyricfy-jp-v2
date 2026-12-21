@@ -27,7 +27,7 @@ func NewHandler(svc *quizservice.Service) *Handler {
 // of entries. Both query parameters are optional:
 //
 //	mode   newest (default): the most recently added words, newest first
-//	       random: words picked at random, in random order
+//	       random: words picked at random, in random order, from all but the 30 newest
 //	count  how many words, 1 to 100 (default 30). A smaller dictionary comes back whole.
 func (h *Handler) Words(c *echo.Context) error {
 	mode := quizservice.Mode(strings.TrimSpace(c.QueryParam("mode")))
