@@ -2,6 +2,9 @@ package repotest
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
@@ -33,6 +36,28 @@ func (r *GrammarRepository) List(_ context.Context, p repository.GrammarListPara
 	start := min(p.Offset, len(r.Topics))
 	end := min(start+p.Limit, len(r.Topics))
 	return r.Topics[start:end], len(r.Topics), nil
+}
+
+// Create appends t to Topics with made-up IDs, unless a topic's name already matches ignoring
+// case.
+func (r *GrammarRepository) Create(_ context.Context, t model.GrammarTopic) (*model.GrammarTopic, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	for _, old := range r.Topics {
+		if strings.EqualFold(old.Name, t.Name) {
+			return nil, repository.ErrTopicExists
+		}
+	}
+	t.ID = fmt.Sprintf("topic-%d", len(r.Topics)+1)
+	t.Entries = slices.Clone(t.Entries)
+	for i := range t.Entries {
+		t.Entries[i].ID = fmt.Sprintf("%s-entry-%d", t.ID, i+1)
+	}
+	r.Topics = append(r.Topics, t)
+	return &t, nil
 }
 
 // Calls returns the parameters of every List call so far.

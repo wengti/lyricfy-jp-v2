@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,5 +159,92 @@ func TestList_RepositoryErrorIsA500(t *testing.T) {
 	}
 	if body["error"] != http.StatusText(http.StatusInternalServerError) {
 		t.Errorf("error = %v; internals must not leak", body["error"])
+	}
+}
+
+// post sends POST / with a JSON body to h and returns the status and decoded JSON body.
+func post(t *testing.T, h *Handler, body string) (int, map[string]any) {
+	t.Helper()
+	e := echo.New()
+	e.HTTPErrorHandler = response.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	e.POST("/", h.Create)
+
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	var decoded map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("response is not JSON: %q", rec.Body.String())
+	}
+	return rec.Code, decoded
+}
+
+func TestCreate_Created(t *testing.T) {
+	h, repo := newHandler()
+
+	status, body := post(t, h, `{"name": "Past tense", "entries": [
+		{"question": "るverb (ichidan)", "answer": "た"},
+		{"question": "るverb (godan)", "answer": "った"}]}`)
+
+	if status != http.StatusCreated {
+		t.Fatalf("status = %d, body = %v", status, body)
+	}
+	topic := body["data"].(map[string]any)
+	if topic["id"] != "topic-1" || topic["name"] != "Past tense" {
+		t.Errorf("topic = %v", topic)
+	}
+	entries := topic["entries"].([]any)
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want 2", len(entries))
+	}
+	second := entries[1].(map[string]any)
+	if second["position"] != float64(2) || second["question"] != "るverb (godan)" || second["answer"] != "った" {
+		t.Errorf("second entry = %v", second)
+	}
+	if len(repo.Topics) != 1 {
+		t.Errorf("stored %d topics, want 1", len(repo.Topics))
+	}
+}
+
+func TestCreate_BadRequests(t *testing.T) {
+	h, _ := newHandler()
+
+	tests := []struct {
+		name, body, wantError string
+	}{
+		{"not JSON", `{`, "invalid request body"},
+		{"entries not a list", `{"name": "Past tense", "entries": "た"}`, "invalid request body"},
+		{"no name", `{"entries": [{"question": "する", "answer": "した"}]}`, "name is required"},
+		{"no entries", `{"name": "Past tense"}`, "a topic needs at least one entry"},
+		{"empty entries", `{"name": "Past tense", "entries": []}`, "a topic needs at least one entry"},
+		{"entry without answer", `{"name": "Past tense", "entries": [{"question": "する"}]}`, "entry 1: every entry needs a question and an answer"},
+		{"too many entries", `{"name": "Big", "entries": [` + strings.Repeat(`{"question": "q", "answer": "a"},`, 100) + `{"question": "q", "answer": "a"}]}`,
+			"a topic can be added with at most 100 entries"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := post(t, h, tt.body)
+			if status != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400 (body %v)", status, body)
+			}
+			if body["error"] != tt.wantError {
+				t.Errorf("error = %v, want %q", body["error"], tt.wantError)
+			}
+		})
+	}
+}
+
+func TestCreate_NameTakenIsA409(t *testing.T) {
+	h, _ := newHandler(model.GrammarTopic{ID: "1", Name: "Past tense"})
+
+	status, body := post(t, h, `{"name": "PAST TENSE", "entries": [{"question": "する", "answer": "した"}]}`)
+
+	if status != http.StatusConflict {
+		t.Fatalf("status = %d, want 409 (body %v)", status, body)
+	}
+	if body["error"] != "a grammar topic with this name already exists" {
+		t.Errorf("error = %v", body["error"])
 	}
 }

@@ -56,6 +56,7 @@ func registerGrammar(g groups, db *pgxpool.Pool) {
 	h := grammarhandler.NewHandler(grammarservice.NewService(repository.NewPostgresGrammarRepository(db)))
 
 	g.protected.GET("/grammar", h.List)
+	g.protected.POST("/grammar", h.Create)
 }
 
 // registerDictionary mounts /api/dictionary, for the logged-in user only.
