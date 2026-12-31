@@ -9,6 +9,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
 	grammarservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/grammar"
 	"github.com/wengti/lyricfy-jp-v2/backend/pkg/response"
 )
@@ -44,6 +45,29 @@ func (h *Handler) List(c *echo.Context) error {
 		return err
 	}
 	return response.OK(c, result)
+}
+
+// Create handles POST /api/grammar: it adds the topic in the JSON body (see
+// grammarservice.NewTopic) with its entries and responds 201 with it as stored. The name and at
+// least one entry, each with a question and an answer, are required, and at most 100 entries are
+// allowed. A name that's already taken, ignoring case, is a 409.
+func (h *Handler) Create(c *echo.Context) error {
+	var req grammarservice.NewTopic
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+
+	topic, err := h.svc.Create(c.Request().Context(), req)
+	switch {
+	case errors.Is(err, grammarservice.ErrMissingName), errors.Is(err, grammarservice.ErrNoEntries),
+		errors.Is(err, grammarservice.ErrTooManyEntries), errors.Is(err, grammarservice.ErrMissingEntryText):
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case errors.Is(err, repository.ErrTopicExists):
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrTopicExists.Error())
+	case err != nil:
+		return err
+	}
+	return response.Created(c, topic)
 }
 
 // intParam reads an integer query parameter, or returns def when it's absent.

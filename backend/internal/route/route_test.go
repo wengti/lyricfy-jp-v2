@@ -29,6 +29,7 @@ const (
 	testPassword    = "correct-password"
 	validEntry      = `{"japaneseText":"雨","hiragana":"あめ","englishTranslation":"rain"}`
 	validLogin      = `{"email":"me@example.com","password":"correct-password"}`
+	validGrammar    = `{"name":"Past tense","entries":[{"question":"るverb (ichidan)","answer":"た"}]}`
 )
 
 // newTestServer registers every route through Register, exactly as main does.
@@ -148,6 +149,9 @@ func TestRoutes_AccessRules(t *testing.T) {
 		{"grammar with key and session", http.MethodGet, "/api/grammar", requestOpts{frontendKey: testFrontendKey, token: token}, http.StatusOK},
 		{"grammar without session", http.MethodGet, "/api/grammar", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
 		{"grammar with session but no frontend key", http.MethodGet, "/api/grammar", requestOpts{token: token}, http.StatusUnauthorized},
+		{"add grammar with key and session", http.MethodPost, "/api/grammar", requestOpts{body: validGrammar, frontendKey: testFrontendKey, token: token}, http.StatusCreated},
+		{"add grammar without session", http.MethodPost, "/api/grammar", requestOpts{body: validGrammar, frontendKey: testFrontendKey}, http.StatusUnauthorized},
+		{"add grammar with session but no frontend key", http.MethodPost, "/api/grammar", requestOpts{body: validGrammar, token: token}, http.StatusUnauthorized},
 
 		// Unknown API paths don't reveal whether they exist to logged-out callers
 		{"unknown path without session", http.MethodGet, "/api/nope", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},

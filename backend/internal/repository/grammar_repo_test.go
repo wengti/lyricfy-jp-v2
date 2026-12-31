@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/database/testdb"
+	"github.com/wengti/lyricfy-jp-v2/backend/internal/model"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
 )
 
@@ -164,5 +166,88 @@ func TestGrammarList_DeletingATopicDeletesItsEntries(t *testing.T) {
 	}
 	if left != 1 {
 		t.Errorf("%d entries left, want 1 (the other topic's)", left)
+	}
+}
+
+func newGrammarTopic(name string, entries ...[2]string) model.GrammarTopic {
+	topic := model.GrammarTopic{Name: name, CreatedAt: testNow, UpdatedAt: testNow}
+	for i, e := range entries {
+		topic.Entries = append(topic.Entries, model.GrammarEntry{
+			Position: i + 1, Question: e[0], Answer: e[1], CreatedAt: testNow, UpdatedAt: testNow,
+		})
+	}
+	return topic
+}
+
+func TestGrammarCreate_StoresTopicAndEntries(t *testing.T) {
+	repo, _ := seedGrammar(t)
+	ctx := context.Background()
+
+	created, err := repo.Create(ctx, newGrammarTopic("Past tense",
+		[2]string{"るverb (ichidan)", "た"}, [2]string{"るverb (godan)", "った"}, [2]string{"する", "した"}))
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if created.ID == "" || created.Name != "Past tense" || !created.CreatedAt.Equal(testNow) {
+		t.Errorf("created topic = %+v", created)
+	}
+	var positions []int
+	for _, e := range created.Entries {
+		if e.ID == "" || !e.CreatedAt.Equal(testNow) {
+			t.Errorf("created entry = %+v", e)
+		}
+		positions = append(positions, e.Position)
+	}
+	if want := []int{1, 2, 3}; !reflect.DeepEqual(positions, want) {
+		t.Errorf("positions = %v, want %v", positions, want)
+	}
+
+	// List returns exactly what Create did
+	topics, total, err := repo.List(ctx, repository.GrammarListParams{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || !reflect.DeepEqual(topics[0], *created) {
+		t.Errorf("listed %+v (total %d), want %+v", topics, total, *created)
+	}
+}
+
+func TestGrammarCreate_NameTakenIgnoringCase(t *testing.T) {
+	repo, db := seedGrammar(t, grammarTopic{"Past tense", [][2]string{{"るverb (ichidan)", "た"}}})
+	ctx := context.Background()
+
+	for _, name := range []string{"Past tense", "past tense", "PAST TENSE"} {
+		_, err := repo.Create(ctx, newGrammarTopic(name, [2]string{"する", "した"}))
+		if !errors.Is(err, repository.ErrTopicExists) {
+			t.Errorf("Create(%q): err = %v, want ErrTopicExists", name, err)
+		}
+	}
+	// Nothing of the rejected topics was stored
+	var topics, entries int
+	if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM grammar_topics), (SELECT count(*) FROM grammar_entries)`).Scan(&topics, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if topics != 1 || entries != 1 {
+		t.Errorf("%d topics and %d entries stored, want only the seeded 1 and 1", topics, entries)
+	}
+}
+
+func TestGrammarCreate_AllOrNothing(t *testing.T) {
+	repo, db := seedGrammar(t)
+	ctx := context.Background()
+
+	// Two entries at the same position break the unique constraint once the entries are in:
+	// the topic, inserted first, must go too
+	topic := newGrammarTopic("Past tense", [2]string{"るverb (ichidan)", "た"}, [2]string{"るverb (godan)", "った"})
+	topic.Entries[1].Position = 1
+	if _, err := repo.Create(ctx, topic); err == nil || errors.Is(err, repository.ErrTopicExists) {
+		t.Fatalf("err = %v, want a database error", err)
+	}
+	var topics int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM grammar_topics`).Scan(&topics); err != nil {
+		t.Fatal(err)
+	}
+	if topics != 0 {
+		t.Errorf("%d topics stored, want 0", topics)
 	}
 }
