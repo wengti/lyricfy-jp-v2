@@ -12,12 +12,14 @@ import (
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/config"
 	authhandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/auth"
 	dicthandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/dictionary"
+	grammarhandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/grammar"
 	quizhandler "github.com/wengti/lyricfy-jp-v2/backend/internal/handler/quiz"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/middleware"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/openrouter"
 	"github.com/wengti/lyricfy-jp-v2/backend/internal/repository"
 	authservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/auth"
 	dictservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/dictionary"
+	grammarservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/grammar"
 	quizservice "github.com/wengti/lyricfy-jp-v2/backend/internal/service/quiz"
 )
 
@@ -46,6 +48,14 @@ func Register(e *echo.Echo, cfg *config.Config, db *pgxpool.Pool) {
 	registerAuth(g, authSvc)
 	registerDictionary(g, db, ai)
 	registerQuiz(g, db)
+	registerGrammar(g, db)
+}
+
+// registerGrammar mounts /api/grammar, for the logged-in user only.
+func registerGrammar(g groups, db *pgxpool.Pool) {
+	h := grammarhandler.NewHandler(grammarservice.NewService(repository.NewPostgresGrammarRepository(db)))
+
+	g.protected.GET("/grammar", h.List)
 }
 
 // registerDictionary mounts /api/dictionary, for the logged-in user only.
