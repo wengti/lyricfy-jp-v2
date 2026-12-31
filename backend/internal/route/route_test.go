@@ -144,6 +144,11 @@ func TestRoutes_AccessRules(t *testing.T) {
 		{"quiz results without session", http.MethodPost, "/api/quiz/results", requestOpts{body: quizResults, frontendKey: testFrontendKey}, http.StatusUnauthorized},
 		{"quiz results with session but no frontend key", http.MethodPost, "/api/quiz/results", requestOpts{body: quizResults, token: token}, http.StatusUnauthorized},
 
+		// The grammar collection needs the frontend key and a session
+		{"grammar with key and session", http.MethodGet, "/api/grammar", requestOpts{frontendKey: testFrontendKey, token: token}, http.StatusOK},
+		{"grammar without session", http.MethodGet, "/api/grammar", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
+		{"grammar with session but no frontend key", http.MethodGet, "/api/grammar", requestOpts{token: token}, http.StatusUnauthorized},
+
 		// Unknown API paths don't reveal whether they exist to logged-out callers
 		{"unknown path without session", http.MethodGet, "/api/nope", requestOpts{frontendKey: testFrontendKey}, http.StatusUnauthorized},
 	}
