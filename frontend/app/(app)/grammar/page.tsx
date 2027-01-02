@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { ScrollText } from "lucide-react";
 import Pagination, { pageHref } from "@/components/dictionary/Pagination";
+import { HideAnswersToggle } from "@/components/grammar/AnswerControls";
 import GrammarTopic from "@/components/grammar/GrammarTopic";
 import { parsePageParam } from "@/lib/dictionary/api";
 import { getGrammarPage } from "@/lib/grammar/api";
@@ -29,7 +30,12 @@ export default async function GrammarPage({
 				<p className="text-sm text-gray-500 dark:text-gray-400">
 					{total} {total === 1 ? "topic" : "topics"}
 				</p>
-				<Pagination page={page} totalPages={totalPages} path={PATH} compact />
+				{total > 0 && (
+					<div className="flex items-center gap-2">
+						<HideAnswersToggle />
+						<Pagination page={page} totalPages={totalPages} path={PATH} compact />
+					</div>
+				)}
 			</div>
 
 			{total === 0 ? (

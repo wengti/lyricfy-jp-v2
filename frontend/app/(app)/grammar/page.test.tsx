@@ -45,8 +45,10 @@ describe("GrammarPage", () => {
 		expect(within(past).getAllByRole("listitem")).toHaveLength(2);
 		expect(within(past).getByText("った")).toBeInTheDocument();
 		expect(screen.getByRole("region", { name: "2. Te form" })).toHaveTextContent("て");
-		// Everything fits on one page, so there's no pager at the top or bottom
+		// Everything fits on one page, so there's no pager at the top or bottom, but answers can
+		// still be hidden
 		expect(screen.queryByRole("navigation")).toBeNull();
+		expect(screen.getByRole("button", { name: "Hide answers" })).toBeInTheDocument();
 	});
 
 	it("numbers topics across pages and shows the pager", async () => {
@@ -83,6 +85,8 @@ describe("GrammarPage", () => {
 		expect(screen.getByText("0 topics")).toBeInTheDocument();
 		expect(screen.getByText("Your grammar collection is empty.")).toBeInTheDocument();
 		expect(screen.queryByRole("region")).toBeNull();
+		// Nothing to hide
+		expect(screen.queryByRole("button", { name: "Hide answers" })).toBeNull();
 	});
 
 	it("says 1 topic, not 1 topics", async () => {
