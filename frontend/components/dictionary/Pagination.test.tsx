@@ -76,3 +76,12 @@ describe("Pagination, searching", () => {
 		expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", "/dictionary?q=rain&page=3");
 	});
 });
+
+describe("Pagination, another list", () => {
+	it("links to pages of the list at path", () => {
+		render(<Pagination page={2} totalPages={3} path="/grammar" />);
+
+		expect(screen.getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/grammar");
+		expect(screen.getByRole("link", { name: "Next page" })).toHaveAttribute("href", "/grammar?page=3");
+	});
+});

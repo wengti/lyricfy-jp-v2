@@ -1,25 +1,29 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-// Previous/next pager for the dictionary. Pages are plain links (?page=N, plus ?q= while
-// searching), so the page renders on the server and needs no client JavaScript. Hidden when
+// Previous/next pager for a paged list (the dictionary, the grammar). Pages are plain links
+// (?page=N, plus ?q= while searching), so the page renders on the server and needs no client JavaScript. Hidden when
 // everything fits on one page.
 //
 // The full pager sits under the list with "Page X of Y"; the compact one sits in the header,
 // arrows only, so you can change page without scrolling down.
 
-/** The URL of a dictionary page. Page 1 and an empty search are left out of it. */
-export function pageHref(page: number, search = ""): string {
+/**
+ * The URL of a page of the list at path (the dictionary by default). Page 1 and an empty search
+ * are left out of it.
+ */
+export function pageHref(page: number, search = "", path = "/dictionary"): string {
 	const query = new URLSearchParams();
 	if (search) query.set("q", search);
 	if (page > 1) query.set("page", String(page));
 	const qs = query.toString();
-	return qs ? `/dictionary?${qs}` : "/dictionary";
+	return qs ? `${path}?${qs}` : path;
 }
 
-function PageButton({ page, search, label, disabled, compact, children }: {
+function PageButton({ page, search, path, label, disabled, compact, children }: {
 	page: number;
 	search: string;
+	path: string;
 	label: string;
 	disabled: boolean;
 	compact: boolean;
@@ -36,17 +40,19 @@ function PageButton({ page, search, label, disabled, compact, children }: {
 		);
 	}
 	return (
-		<Link href={pageHref(page, search)} aria-label={label} className={`${base} hover:bg-gray-100 dark:hover:bg-gray-800`}>
+		<Link href={pageHref(page, search, path)} aria-label={label} className={`${base} hover:bg-gray-100 dark:hover:bg-gray-800`}>
 			{children}
 		</Link>
 	);
 }
 
-export default function Pagination({ page, totalPages, search = "", compact = false }: {
+export default function Pagination({ page, totalPages, search = "", path = "/dictionary", compact = false }: {
 	page: number;
 	totalPages: number;
 	/** The current search, kept in the page links */
 	search?: string;
+	/** The list's URL, which the page links point to */
+	path?: string;
 	compact?: boolean;
 }) {
 	if (totalPages <= 1) return null;
@@ -56,7 +62,7 @@ export default function Pagination({ page, totalPages, search = "", compact = fa
 			aria-label={compact ? "Pagination (top)" : "Pagination"}
 			className={compact ? "flex items-center gap-1" : "mt-4 flex items-center justify-center gap-2"}
 		>
-			<PageButton page={page - 1} label="Previous page" search={search} disabled={page <= 1} compact={compact}>
+			<PageButton page={page - 1} label="Previous page" search={search} path={path} disabled={page <= 1} compact={compact}>
 				<ChevronLeft size={iconSize} />
 			</PageButton>
 			{!compact && (
@@ -64,7 +70,7 @@ export default function Pagination({ page, totalPages, search = "", compact = fa
 					Page <strong>{page}</strong> of <strong>{totalPages}</strong>
 				</span>
 			)}
-			<PageButton page={page + 1} label="Next page" search={search} disabled={page >= totalPages} compact={compact}>
+			<PageButton page={page + 1} label="Next page" search={search} path={path} disabled={page >= totalPages} compact={compact}>
 				<ChevronRight size={iconSize} />
 			</PageButton>
 		</nav>

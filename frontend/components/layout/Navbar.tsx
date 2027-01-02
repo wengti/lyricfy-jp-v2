@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Layers, LogOut, Moon, Sun } from "lucide-react";
+import { BookOpen, Layers, LogOut, Moon, ScrollText, Sun } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { logout } from "@/app/actions/auth";
 import { Wordmark } from "./Logo";
@@ -10,6 +10,7 @@ import { Wordmark } from "./Logo";
 // More links (Lyrics, Browse) come back as their features are migrated
 const NAV_LINKS = [
 	{ href: "/dictionary", label: "Dictionary", icon: BookOpen },
+	{ href: "/grammar", label: "Grammar", icon: ScrollText },
 	{ href: "/quiz", label: "Quiz", icon: Layers },
 ];
 
