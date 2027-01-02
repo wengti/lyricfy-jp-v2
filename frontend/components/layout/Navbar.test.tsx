@@ -32,6 +32,16 @@ describe("Navbar", () => {
 			expect(screen.getByRole("link", { name: "Dictionary" })).toHaveAttribute("aria-current", "page");
 		});
 
+		it("links the Grammar item to /grammar and marks it current while on it", () => {
+			vi.mocked(usePathname).mockReturnValueOnce("/grammar");
+			renderNavbar();
+
+			const grammar = screen.getByRole("link", { name: "Grammar" });
+			expect(grammar).toHaveAttribute("href", "/grammar");
+			expect(grammar).toHaveAttribute("aria-current", "page");
+			expect(screen.getByRole("link", { name: "Dictionary" })).not.toHaveAttribute("aria-current");
+		});
+
 		it("links the Quiz item to /quiz and marks it current while on it", () => {
 			vi.mocked(usePathname).mockReturnValueOnce("/quiz");
 			renderNavbar();
